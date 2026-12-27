@@ -391,19 +391,34 @@ export function createRig(meta) {
             // Turning the palm over is the radius rolling round the ulna, about the line from the head of
             // the radius to the head of the ulna, and it is the radius that carries the hand.
             const hinge = direction(`${side} upper arm`, atlasLeft);
-            const Wr = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, wristTarget, hinge, k, outOfTrunk);
-            const ulna = out.matrices[segIndex[`${side} forearm`]];
-            const axis = unit(sub(Wr, E));
-            const flatten = (d) => sub(d, mul(axis, dot(d, axis)));
-            const resting = flatten(sub(apply(ulna, j.indexKnuckle), apply(ulna, j.pinkyKnuckle)));
-            const turned = flatten(sub(index, pinky));
-            if (len(resting) > 1e-6 && len(turned) > 1e-6) {
-              const roll = Math.atan2(dot(cross(resting, turned), axis), dot(resting, turned));
-              // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
-              const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
-              const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
-              put(`${side} radius`, multiply(ulna, turnAbout(j.radialHead, atlasAxis, roll * sense)));
-              out.angles[`${side} pronation`] = roll;
+            // The wrist joint sits on the end of the radius, a little off the axis the radius rolls about,
+            // so as the palm turns over the wrist swings round the head of the ulna. The ulna is therefore
+            // aimed slightly aside, such that the end of the rolled radius lands on the wrist landmark:
+            // aim, roll, see where the wrist came out, correct the aim, and roll again.
+            let aim = wristTarget;
+            let Wr = null;
+            for (let pass = 0; pass < 3; pass++) {
+              const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk);
+              if (!pass) aim = end;
+              const goal = pass ? Wr.goal : end;
+              const ulna = get(`${side} forearm`);
+              const axis = unit(sub(end, E));
+              const flatten = (d) => sub(d, mul(axis, dot(d, axis)));
+              const resting = flatten(sub(apply(ulna, j.indexKnuckle), apply(ulna, j.pinkyKnuckle)));
+              const turned = flatten(sub(index, pinky));
+              let radius = ulna;
+              if (len(resting) > 1e-6 && len(turned) > 1e-6) {
+                const roll = Math.atan2(dot(cross(resting, turned), axis), dot(resting, turned));
+                // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
+                const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
+                const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
+                radius = multiply(ulna, turnAbout(j.radialHead, atlasAxis, roll * sense));
+                out.angles[`${side} pronation`] = roll;
+              }
+              put(`${side} radius`, radius);
+              const at = apply(radius, j.wrist);
+              Wr = Object.assign(at, { goal });
+              aim = add(aim, sub(goal, at));
             }
             const shift = sub(Wr, W0);
             // The hand: from the wrist to the middle knuckle, sized by how big the palm looks
