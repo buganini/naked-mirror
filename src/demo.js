@@ -111,14 +111,13 @@ export function demoFrame(t) {
   const bounce = (1 - Math.cos(2 * Math.PI * b)) / 2; // dips once per beat
 
 
-  // A step-touch: the whole body travels to one side over a beat, then the free foot closes in to tap.
-  // The hips lead, the chest follows a little later and the head later still, so the body ripples
-  // instead of sliding as one block.
+  // Swaying on the spot: the feet stay where they are and the weight rocks from one to the other. The
+  // hips lead, the chest follows a little later and leans the other way, and the head later still, so the
+  // body ripples instead of tipping as one block.
   const late = (d) => Math.sin(Math.PI * (b - d));
-  const travel = 46;
-  const hipX = 640 + travel * sway + 16 * sway;
+  const hipX = 640 + 30 * sway;
   const hipY = 470 + 14 * bounce;
-  const chestX = 640 + travel * late(0.18) - 8 * sway; // shoulders trail and counter the hips
+  const chestX = 640 + 10 * late(0.18); // the chest moves much less than the hips, and later
   const shoulderY = 195 + 12 * bounce;
   const tilt = 14 * late(0.1);
 
@@ -127,8 +126,8 @@ export function demoFrame(t) {
     const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
     const dir = side === 'left' ? 1 : -1;
     const free = Math.max(0, -dir * sway); // 1 when the weight is on the other foot
-    // The standing foot stays under the body; the free one is drawn in beside it and comes off the floor
-    const footX = 640 + travel * sway + dir * (58 - 30 * free);
+    // Both feet keep their place; the free one only rolls up onto its toes
+    const footX = 640 + dir * 58;
     const H = { x: hipX + dir * 50, y: hipY - dir * 7 * sway };
     const A = { x: footX - dir * 4 * free, y: 860 - 34 * free };
     const K = { x: (H.x + A.x) / 2 + dir * 6 - dir * 30 * free, y: (H.y + A.y) / 2 + 6 - 8 * free };
@@ -168,13 +167,13 @@ export function demoFrame(t) {
   arm('right');
 
   // Head: follows the chest and nods with the bounce
-  const headX = 640 + travel * late(0.3) - 6 * sway;
+  const headX = 640 + 12 * late(0.3);
   const headY = 10 * bounce;
   set(0, { x: headX, y: 107 + headY }, -0.05);
   set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
   set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
   // Zoom out: shrink the whole figure about a point a little below the middle of the frame, leaving room
-  // around it for the sideways travel
+  // around it
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const { face, blend } = synthFace(t, headX - 640, headY);
