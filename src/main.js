@@ -62,7 +62,7 @@ async function loadDetectors() {
   try {
     detectors = await create('GPU');
   } catch (err) {
-    console.warn('GPU delegate 失敗,改用 CPU', err);
+    console.warn('GPU delegate failed, falling back to CPU', err);
     detectors = await create('CPU');
   }
   return detectors;
@@ -135,14 +135,14 @@ $('btnFlip').addEventListener('click', () => {
 });
 $('optVideo').addEventListener('change', (e) => stage.classList.toggle('no-video', !e.target.checked));
 
-// 肌肉透明度:按鈕在幾個預設值間循環,滑桿可微調
+// Muscle opacity: the button cycles through presets, the slider fine-tunes
 const ALPHA_PRESETS = [100, 60, 30];
 const alphaInput = $('optAlpha');
 const alphaBtn = $('btnAlpha');
 const syncAlphaLabel = () => (alphaBtn.textContent = `肌肉 ${alphaInput.value}%`);
 function cycleAlpha() {
   const cur = Number(alphaInput.value);
-  // 取下一個比目前更透明的預設值,到底後回到不透明
+  // Pick the next preset more transparent than the current value; wrap back to opaque at the end
   alphaInput.value = ALPHA_PRESETS.find((v) => v < cur) ?? ALPHA_PRESETS[0];
   $('optMuscles').checked = true;
   syncAlphaLabel();

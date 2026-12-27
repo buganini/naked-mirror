@@ -1,5 +1,5 @@
-// 依據 2D 關鍵點繪製手臂與手掌的骨骼、肌肉。
-// 輸入為 MediaPipe 的正規化關鍵點(pose 33 點、hand 21 點),全部在畫布像素座標中計算。
+// Draws arm and hand bones and muscles from 2D landmarks.
+// Input is MediaPipe's normalized landmarks (33 pose points, 21 hand points); all math is done in canvas pixels.
 
 const P = (x, y) => ({ x, y });
 const add = (a, b) => P(a.x + b.x, a.y + b.y);
@@ -23,7 +23,7 @@ const RED = { dark: '#5e1010', mid: '#a3271e', light: '#dc4f40' };
 const RED_DEEP = { dark: '#4f0d12', mid: '#8c1f22', light: '#c4403c' };
 const RED_WARM = { dark: '#64160c', mid: '#b0331c', light: '#e2603f' };
 
-// ---------- 基本形狀 ----------
+// ---------- Primitives ----------
 
 function drawBone(ctx, a, b, w, headA = 1.5, headB = 1.5) {
   ctx.lineCap = 'round';
@@ -59,8 +59,8 @@ function drawBlob(ctx, p, r) {
   ctx.stroke();
 }
 
-// 梭狀肌:中心線為 a→c→b 的二次貝茲曲線,hw 為肌腹最大半寬。
-// peak: 肌腹最寬處的位置(0..1);ta/tb: 兩端肌腱佔全長比例。
+// Fusiform muscle: the centerline is the quadratic Bezier a→c→b, hw is the belly's maximum half-width.
+// peak: where the belly is widest (0..1); ta/tb: fraction of the length taken by the tendon at each end.
 function drawMuscle(ctx, a, b, hw, o = {}) {
   const c = o.c ?? lerp(a, b, 0.5);
   const peak = o.peak ?? 0.5;
@@ -73,7 +73,7 @@ function drawMuscle(ctx, a, b, hw, o = {}) {
   };
   const qd = (t) => P(2 * (1 - t) * (c.x - a.x) + 2 * t * (b.x - c.x), 2 * (1 - t) * (c.y - a.y) + 2 * t * (b.y - c.y));
 
-  // 肌腱
+  // Tendon
   ctx.lineCap = 'round';
   ctx.strokeStyle = TENDON;
   ctx.lineWidth = Math.max(1.5, hw * 0.3);
@@ -82,7 +82,7 @@ function drawMuscle(ctx, a, b, hw, o = {}) {
   ctx.quadraticCurveTo(c.x, c.y, b.x, b.y);
   ctx.stroke();
 
-  // 肌腹
+  // Belly
   const N = 18;
   const k = Math.log(0.5) / Math.log(peak);
   const samples = [];
@@ -115,7 +115,7 @@ function drawMuscle(ctx, a, b, hw, o = {}) {
   ctx.lineWidth = Math.max(1, hw * 0.06);
   ctx.stroke();
 
-  // 肌纖維紋理
+  // Fiber striations
   ctx.strokeStyle = 'rgba(255,215,200,0.2)';
   ctx.lineWidth = Math.max(0.75, hw * 0.05);
   for (const s of [-0.66, -0.33, 0, 0.33, 0.66]) {
@@ -129,7 +129,7 @@ function drawMuscle(ctx, a, b, hw, o = {}) {
   }
 }
 
-// ---------- 手臂 ----------
+// ---------- Arm ----------
 
 function armGeom(arm, st) {
   const { S, E, W, hand } = arm;
@@ -142,7 +142,7 @@ function armGeom(arm, st) {
   const ud = unit(sub(E, S));
   const fd = unit(sub(W, E));
   const cross = ud.x * fd.y - ud.y * fd.x;
-  // 屈側(二頭肌側):前臂彎向的那一側;手臂打直時沿用上次的判斷
+  // Flexor (biceps) side: the side the forearm bends toward; keep the last answer while the arm is straight
   if (Math.abs(cross) > 0.2) st.sign = Math.sign(cross);
   const sg = st.sign ?? (arm.side === 'left' ? 1 : -1);
   const flex = clamp(Math.acos(clamp(dot(ud, fd), -1, 1)) / (Math.PI * 0.75), 0, 1);
@@ -151,7 +151,7 @@ function armGeom(arm, st) {
   const n2 = perp(fd);
   const nf2 = mul(n2, sg);
 
-  // 橈骨:肘端固定在外側,腕端跟著拇指側 → 前臂旋前時兩骨交叉
+  // Radius: fixed on the lateral side at the elbow, follows the thumb side at the wrist, so the two bones cross in pronation
   const re = arm.side === 'left' ? -1 : 1;
   let pr = re;
   if (hand) {
@@ -163,10 +163,10 @@ function armGeom(arm, st) {
 
 function drawArmBones(ctx, g) {
   const { S, E, W, U, n2, re, pr } = g;
-  // 尺骨、橈骨
+  // Ulna, radius
   drawBone(ctx, sub(E, mul(n2, re * 0.035 * U)), sub(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.7, 1.2);
   drawBone(ctx, add(E, mul(n2, re * 0.035 * U)), add(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.3, 1.7);
-  // 肱骨
+  // Humerus
   drawBone(ctx, S, E, 0.07 * U, 1.9, 1.7);
 }
 
@@ -175,44 +175,44 @@ function drawArmMuscles(ctx, g) {
   const nb = mul(nf, -1);
   const nb2 = mul(nf2, -1);
 
-  // 肱三頭肌(伸側,手臂打直時較鼓)
+  // Triceps brachii (extensor side, fuller when the arm is straight)
   drawMuscle(ctx, add(S, mul(nb, 0.05 * U)), add(E, mul(nb, 0.03 * U)), 0.085 * U * (1 + 0.25 * (1 - flex)), {
     c: add(lerp(S, E, 0.45), mul(nb, 0.14 * U)),
     peak: 0.42, ta: 0.08, tb: 0.2, color: RED_DEEP,
   });
-  // 前臂伸肌群
+  // Forearm extensor group
   drawMuscle(ctx, add(E, mul(nb2, 0.04 * U)), add(W, mul(nb2, 0.02 * U)), 0.07 * U, {
     c: add(lerp(E, W, 0.4), mul(nb2, 0.12 * U)),
     peak: 0.32, ta: 0.03, tb: 0.28, color: RED_DEEP,
   });
-  // 前臂屈肌群
+  // Forearm flexor group
   drawMuscle(ctx, add(E, mul(nf2, 0.05 * U)), add(W, mul(nf2, 0.02 * U)), 0.08 * U, {
     c: add(lerp(E, W, 0.4), mul(nf2, 0.13 * U)),
     peak: 0.32, ta: 0.03, tb: 0.28, color: RED,
   });
-  // 肱橈肌(跨過肘關節)
+  // Brachioradialis (crosses the elbow)
   drawMuscle(ctx, add(lerp(S, E, 0.72), mul(nf, 0.02 * U)), add(lerp(E, W, 0.9), mul(n2, pr * 0.04 * U)), 0.04 * U, {
     c: add(E, mul(unit(add(nf, nf2)), 0.07 * U)),
     peak: 0.45, ta: 0.05, tb: 0.35, color: RED_WARM,
   });
-  // 肱二頭肌(屈肘時隆起)
+  // Biceps brachii (bulges as the elbow flexes)
   drawMuscle(ctx, add(S, mul(nf, 0.03 * U)), add(E, mul(fd, 0.14 * dist(E, W))), 0.075 * U * (1 + 0.45 * flex), {
     c: add(lerp(S, E, 0.55), mul(nf, (0.11 + 0.05 * flex) * U)),
     peak: 0.55, ta: 0.14, tb: 0.2, color: RED,
   });
-  // 三角肌
+  // Deltoid
   drawMuscle(ctx, sub(S, mul(ud, 0.07 * U)), lerp(S, E, 0.48), 0.13 * U, {
     peak: 0.3, ta: 0, tb: 0.06, color: RED_WARM,
   });
 }
 
-// ---------- 手掌 ----------
+// ---------- Hand ----------
 
 const FINGERS = [5, 9, 13, 17];
 
 function handGeom(h) {
   const H = Math.max(dist(h[0], h[9]), dist(h[5], h[17]) * 1.3, 1);
-  // 掌骨基部:手腕只有一個關鍵點,把基部往兩側攤開
+  // Metacarpal bases: the wrist is a single landmark, so fan the bases out sideways
   const bases = {};
   for (const i of FINGERS) bases[i] = add(lerp(h[0], h[i], 0.32), mul(sub(h[i], h[9]), 0.12));
   return { h, H, bases };
@@ -220,21 +220,21 @@ function handGeom(h) {
 
 function drawHandBones(ctx, g) {
   const { h, H, bases } = g;
-  // 腕骨(兩排)
+  // Carpals (two rows)
   for (const i of FINGERS) {
     for (const t of [0.3, 0.8]) {
       const p = add(add(h[0], mul(sub(bases[i], h[0]), t)), mul(sub(bases[i], bases[9]), (1 - t) * 0.7));
       drawBlob(ctx, p, 0.055 * H);
     }
   }
-  // 掌骨與指骨
+  // Metacarpals and phalanges
   for (const i of FINGERS) {
     drawBone(ctx, bases[i], h[i], 0.075 * H, 1.3, 1.4);
     drawBone(ctx, h[i], h[i + 1], 0.07 * H, 1.3, 1.25);
     drawBone(ctx, h[i + 1], h[i + 2], 0.06 * H, 1.25, 1.2);
     drawBone(ctx, h[i + 2], h[i + 3], 0.05 * H, 1.2, 1.0);
   }
-  // 拇指
+  // Thumb
   drawBone(ctx, h[1], h[2], 0.08 * H, 1.4, 1.35);
   drawBone(ctx, h[2], h[3], 0.075 * H, 1.3, 1.25);
   drawBone(ctx, h[3], h[4], 0.06 * H, 1.2, 1.0);
@@ -245,28 +245,28 @@ function drawHandMuscles(ctx, g) {
   const mid = (a, b) => lerp(a, b, 0.5);
   const palm = P((h[0].x + h[5].x + h[17].x) / 3, (h[0].y + h[5].y + h[17].y) / 3);
 
-  // 骨間肌
+  // Interossei
   for (const [i, j] of [[5, 9], [9, 13], [13, 17]]) {
     drawMuscle(ctx, mid(bases[i], bases[j]), lerp(mid(bases[i], bases[j]), mid(h[i], h[j]), 0.92), 0.035 * H, {
       ta: 0.02, tb: 0.1, color: RED_DEEP,
     });
   }
-  // 第一背側骨間肌 / 內收拇肌(虎口)
+  // First dorsal interosseous / adductor pollicis (thumb web)
   drawMuscle(ctx, h[2], h[5], 0.065 * H, {
     c: lerp(mid(h[2], h[5]), bases[5], 0.6), ta: 0.05, tb: 0.12, color: RED_DEEP,
   });
-  // 小魚際
+  // Hypothenar eminence
   const out = unit(sub(h[17], h[9]));
   drawMuscle(ctx, lerp(h[0], h[17], 0.08), h[17], 0.085 * H, {
     c: add(lerp(h[0], h[17], 0.45), mul(out, 0.1 * H)), peak: 0.4, ta: 0.02, tb: 0.15, color: RED,
   });
-  // 大魚際
+  // Thenar eminence
   const ta = lerp(h[0], h[1], 0.35);
   drawMuscle(ctx, ta, h[2], 0.12 * H, {
     c: lerp(mid(ta, h[2]), palm, 0.3), peak: 0.45, ta: 0.02, tb: 0.12, color: RED_WARM,
   });
 
-  // 手指長肌腱
+  // Long finger tendons
   ctx.strokeStyle = 'rgba(233,225,208,0.8)';
   ctx.lineWidth = Math.max(1, 0.022 * H);
   ctx.lineCap = 'round';
@@ -280,7 +280,7 @@ function drawHandMuscles(ctx, g) {
   }
 }
 
-// ---------- 關鍵點(除錯用) ----------
+// ---------- Landmarks (debug) ----------
 
 const HAND_LINKS = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
   [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
@@ -312,13 +312,13 @@ function drawPoints(ctx, arms, hands, scale) {
   }
 }
 
-// ---------- 進入點 ----------
+// ---------- Entry point ----------
 
 export function createRenderer() {
-  const smooth = new Map(); // key → 平滑後的點
+  const smooth = new Map(); // key → smoothed points
   const armState = { left: {}, right: {} };
 
-  // 速度自適應的指數平滑:靜止時抑制抖動,快速移動時不拖尾
+  // Speed-adaptive exponential smoothing: damps jitter at rest without lagging on fast motion
   function smoothed(key, pts, scale) {
     const prev = smooth.get(key);
     let out = pts;
@@ -338,7 +338,7 @@ export function createRenderer() {
     const px = (l) => P(l.x * w, l.y * h);
     const seen = new Set();
 
-    // 手臂
+    // Arms
     const arms = [];
     if (pose) {
       const vis = (i, th) => (pose[i].visibility ?? 1) > th;
@@ -352,7 +352,7 @@ export function createRenderer() {
       }
     }
 
-    // 把手掌配對到最近的手腕
+    // Match each hand to the nearest wrist
     const raw = (handList ?? []).map((lm) => lm.map(px));
     const pairs = [];
     raw.forEach((hd, hi) => arms.forEach((arm, ai) => {
@@ -376,7 +376,7 @@ export function createRenderer() {
     for (const arm of arms) {
       if (arm.handIndex === undefined) continue;
       arm.hand = hands[arm.handIndex];
-      arm.W = arm.hand[0]; // 讓前臂與手掌接在同一點
+      arm.W = arm.hand[0]; // make the forearm and hand meet at one point
     }
     for (const k of smooth.keys()) if (!seen.has(k)) smooth.delete(k);
 

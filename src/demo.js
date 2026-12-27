@@ -1,4 +1,4 @@
-// 沒有攝影機時的示範:產生一組會動的合成關鍵點(格式與 MediaPipe 輸出相同)。
+// Demo for when there is no camera: generates animated synthetic landmarks in MediaPipe's output format.
 
 const W = 1280;
 const H = 720;
@@ -7,7 +7,7 @@ export const DEMO_SIZE = { width: W, height: H };
 const rot = (v, a) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
 const at = (p, v, s) => ({ x: p.x + v.x * s, y: p.y + v.y * s });
 
-// 合成 21 點手掌。d: 手指方向,p: -1..1(翻掌),curl: 0..1(握拳)
+// Synthesizes a 21-point hand. d: finger direction, p: -1..1 (palm flip), curl: 0..1 (fist)
 function synthHand(wrist, d, size, p, curl) {
   const n = { x: -d.y, y: d.x };
   const pt = (along, side) => ({ x: wrist.x + (d.x * along + n.x * side * p) * size, y: wrist.y + (d.y * along + n.y * side * p) * size });
@@ -45,9 +45,9 @@ export function demoFrame(t) {
   };
 
   const k = (Math.sin(t * 1.6) + 1) / 2;
-  // 人的左手在未鏡像的畫面右側:反覆屈肘
+  // The person's left arm is on the right of the unmirrored frame: repeated elbow flexion
   arm('left', { x: 780, y: 250 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
-  // 右手:舉起並翻掌
+  // Right arm: raised, flipping the palm
   arm('right', { x: 500, y: 250 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
   return { pose, hands };
 }
