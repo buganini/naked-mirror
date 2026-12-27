@@ -1,0 +1,199 @@
+# Development notes
+
+How the rig decides things, what was measured along the way, and what was tried and dropped.
+The README says what the page does; this says why it does it that way.
+
+## Coordinates
+
+| Space | Units and axes |
+|---|---|
+| Atlas (BodyParts3D) | millimetres; +X the subject's left, −Y forward, +Z up |
+| Picture | pixels; x right, y down (as MediaPipe gives it, 0..1 of the frame) |
+| Scene | pixels at the hips' depth; x right, y **up**, z toward the camera; the plane z = 0 is drawn pixel for pixel |
+| Pose model's 3D reconstruction ("world") | metres about the middle of the hips; x right, y down, z away from the camera |
+
+The rig hands the scene one 4×4 matrix per segment, atlas → scene.
+
+## Skeleton topology
+
+Built by `tools/build-models.mjs` (it prints the tree with every pivot at the end of a build).
+The right side mirrors the left.
+
+```
+pelvis                       root, midway between the hip joints
+├─ waist                     lumbosacral
+│  └─ chest                  thoracolumbar
+│     ├─ neck                cervicothoracic
+│     │  └─ head             atlanto-occipital
+│     │     └─ jaw           temporomandibular
+│     └─ left shoulder girdle   sternoclavicular
+│        └─ left upper arm      glenohumeral (shoulder)
+│           └─ left forearm     elbow (the ulna: a hinge)
+│              └─ left radius   radioulnar (pronation and supination)
+│                 └─ left hand  wrist (radiocarpal and midcarpal)
+│                    ├─ thumb 0 · 1 · 2     carpometacarpal, metacarpophalangeal, interphalangeal
+│                    └─ index/middle/ring/little 0 · 1 · 2
+│                                           metacarpophalangeal, proximal and distal interphalangeal
+└─ left thigh                hip
+   └─ left shank             knee
+      └─ left foot           ankle (talocrural)
+         └─ left toes        metatarsophalangeal
+```
+
+Each segment has `parent`, `joint`, `pivot` (the centre of the real joint) and `a`/`b` (the ends its
+length is measured between). Pivots come from the shape of the bones, not from landmarks:
+
+| Joint | Pivot |
+|---|---|
+| Shoulder, hip | centre of the humeral / femoral head |
+| Elbow, knee | between the humeral / femoral condyles |
+| Wrist | head of the capitate |
+| Ankle | dome of the talus |
+| Jaw | between the mandibular condyles |
+| Head | atlanto-occipital joint |
+| Spine | lumbosacral, thoracolumbar and cervicothoracic junctions |
+| Fingers | head of the bone before |
+| Pronation | the axis from the head of the radius to the head of the ulna |
+
+Two more segments per side, `forearm twist 1` and `2`, are added when the model loads
+(`src/model.js`). They carry flesh only; see *Forearm* below.
+
+A segment the picture gives nothing for has no matrix and borrows its parent's, so it stays attached.
+
+## Skinning
+
+- Bones, cartilage and teeth are rigid on one segment (the hyoid and larynx on the neck).
+- Every soft vertex is weighted to its two nearest bones, restricted to the part's neighbourhood,
+  finger bones included so tendons bend with the fingers.
+- A part's region (face, arms, torso, legs) comes from its name or its main segment. The name test once
+  matched "head of …" and "…femoris", which put arm and thigh muscles in the face and gave them the
+  face's shortening; it now needs whole words.
+
+## Undoing the lens
+
+A camera makes near things big and the atlas has no perspective in it, so landmarks are taken back to
+real space before the skeleton is posed, and the scene is drawn through the same lens afterwards.
+
+1. **Lens.** A pinhole on the picture's axis, `focal` pixels in front of the plane z = 0. The angle of
+   view is fixed at 60° across (a typical webcam); the body's distance makes up for most of a wrong guess.
+2. **Pixels per metre at the hips.** The reconstruction is moved in front of the camera to where it best
+   falls on the picture (three unknowns, linear least squares, the body's joints deciding and the face
+   only steadying). That gives `focal / tz`. The shoulders then give a better answer: the scale at which,
+   put on their lines of sight at their depths, they are as far apart as the reconstruction has them.
+3. **Each landmark** stays on the line of sight through its pixel; the reconstruction says only how far
+   along that line it is.
+4. **Body scale** = pixels per metre × the person's build against the atlas (reconstructed shoulder
+   width over the atlas's, averaged slowly).
+5. **Bones** go to their landmark. One that would be shorter than 0.8 or longer than 1.6 of its length
+   slides along the line of sight instead of leaving it.
+
+### Why not pose on the reconstruction directly
+
+That was tried. On frames captured from a real camera (head and shoulders, close up), the
+reconstruction seen back through the lens missed the picture's own landmarks by:
+
+| Landmark | Front-on frame | Arm-raised frame |
+|---|---|---|
+| Left shoulder | 51 px | 35 px |
+| Right shoulder | 63 px | 113 px |
+| Right elbow | — | 109 px |
+| Right ear | 187 px | 160 px |
+
+in a 1280 px frame. Synthetic tests had shown 0 px, because a synthetic picture is consistent with its
+own 3D by construction. So the reconstruction is used for depth only.
+
+### Dropped
+
+- **Estimating the angle of view** from the picture and the reconstruction (a per-frame pinhole fit,
+  median kept). Exact on synthetic data; on the real camera it never accepted a frame.
+- **A lens slider.** With every joint on its line of sight the angle changes depths by a few percent
+  only, so it did little that could be seen.
+- **An orthographic scene.** Near limbs then look stretched: a forearm reaching toward the camera was
+  drawn up to twice as long with no more girth.
+
+## Trunk
+
+- The pelvis sits on the hips, the chest on the shoulders; waist and neck are spans between blocks.
+- Hips count only when they are really in the frame. Otherwise the pelvis is level, straight below
+  where the shoulders end up at the hips' depth. (Taking the shoulders' place *before* bringing them to
+  that depth slanted the trunk by about 4° on a close-up.)
+- The chest does not roll with the shoulder line; a raised shoulder is the collarbone and shoulder blade
+  swinging about the breastbone.
+
+## Head and face
+
+- **Where and which way:** from five landmarks fixed to the skull — forehead (10), bridge of the nose
+  (168), base of the nose (2), the sides of the face in front of the ears (234, 454). Nothing on the jaw,
+  so opening the mouth does not move the head.
+- **How big:** one scale for the whole head, from its **width**: the distance between 234 and 454 over
+  the atlas's ear-to-ear distance × 1.04 (the landmarks sit on skin, a little wider than the skull).
+- **Through the lens:** that width was measured in a picture that already showed the sides of the head
+  smaller than the face, so drawing it through the lens would shrink them twice. The head is resized
+  about the bridge of the nose until its drawn width matches the picture's. Using nose-to-chin length
+  here as well made the whole head grow when the mouth opened (+26% on a captured frame); width alone
+  does not.
+- **Limits:** tilt and turn are held within what a neck allows against the chest, and the skull stays on
+  the end of the neck.
+- **Jaw:** opening from the gap between the inner lips (13, 14), so it is zero with the mouth shut; side
+  to side from the chin against the midline of the nose; forward from the chin's depth.
+- **Expression:** about fifty lip, brow and lid landmarks move the muscles of expression, not the bones.
+  Each feature's landmarks are first laid over the matching muscle in the atlas (orbicularis oris, the
+  parts of orbicularis oculi), then their movement from a learnt neutral face is spread to nearby
+  vertices.
+- **Eyes:** how far each is closed is measured on the lids (their gap over the eye's width, against the
+  widest that eye has been). The face model's blink and squint scores rise for both eyes when one
+  closes, so a wink is told from a squint by the difference between the two lids.
+- The model is bone and muscle with no fat or skin: its face is narrower than the real one and teeth
+  show through thin lip muscle. That is not a fitting error.
+
+## Arms and hands
+
+- **Elbow:** a hinge; the ulna keeps the upper arm's side-to-side axis.
+- **Pronation:** the radius rolls about the line from its head to the head of the ulna and carries the
+  hand. The wrist is off that axis, so the ulna is aimed, the radius rolled, and the aim corrected,
+  three times, until the end of the radius lands on the wrist.
+- **Forearm twist:** fully pronated, the radius is about 165° round from the ulna. Flesh blended
+  straight between the two collapses toward the axis. The roll is spread along the forearm over the two
+  twist segments (a third and two thirds), and each soft vertex's share of ulna and radius goes to the
+  two levels that bracket how far down the forearm it lies. On a captured frame the mid-forearm section
+  went from 14.5 × 11.9 back to 18.0 × 15.3 (rest: 20.0 × 14.8).
+- **Wrist:** where the hand model has it. The pose model's wrist was 87 px away on one captured frame,
+  and the hand had been moved onto it.
+- **Hand depth:** a hand that looks bigger than the body's scale makes it is nearer by that much. This
+  counts double against the pose model's own depth.
+- **Fingers:** each bone starts where the last ended, keeps its length, and ends on the line of sight
+  through its landmark, leaning toward the camera or away as the hand model's depth has it. Which way is
+  only reconsidered when the landmarks clearly disagree with the last answer, or level fingers flicker.
+- **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
+  hidden; with a body in view that side's forearm is left out. Which hand it is comes from the hand
+  model's handedness, which is named for a mirrored picture and so read the other way round.
+
+## Checking against real frames
+
+The camera cannot be opened where the code is written, so:
+
+- **Copy frame** (next to Pause) copies the current frame's landmarks as JSON — pose, reconstruction,
+  hands, handedness, face. Numbers only, no picture.
+- Such a frame can be replayed through `createRig(meta).solve(...)` in Node, the solved joints projected
+  back through the lens, and the distance to their landmarks measured. Every figure in this file came
+  from that.
+
+Errors on the captured frames after the changes above (pixels in a 1280 × 720 frame):
+
+| | Before | After |
+|---|---|---|
+| Shoulders | 10–113 | 0 |
+| Elbow | 108 | about 10 |
+| Wrist | 60–87 | about 1 |
+| Knuckles | 60–100 | 12–28 |
+| Middle fingertip | 91–157 | 20–24 |
+| Chin (front-on) | 32 | 13 |
+
+## Known limits
+
+- The upper arm is often held at its shortest allowed length (0.8): the elbow's depth is still poor.
+- With the head tipped or the neck at its limit the bridge of the nose can sit 13–27 px off its landmark.
+- Depth is only as good as the pose model's reconstruction; a wrong depth keeps a joint in place in the
+  picture but shows from the side.
+- The angle of view is assumed, not measured.
+- Which hand is which, for a hand with no arm, rests on the hand model's label.
