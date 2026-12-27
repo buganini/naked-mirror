@@ -317,7 +317,7 @@ export function createRenderer(glCanvas) {
       camera.far = focal + 5000;
       camera.updateProjectionMatrix();
     }
-    const solved = frozen && lastSolve ? lastSolve : input.pose ? rig.solve({ ...input, focal }, w, h, seconds) : null;
+    const solved = frozen && lastSolve ? lastSolve : input.pose || input.hands?.length ? rig.solve({ ...input, focal }, w, h, seconds) : null;
     lastSolve = solved;
     if (solved) {
       // A segment the picture has no landmarks for borrows its parent's matrix, so it stays attached
@@ -338,7 +338,8 @@ export function createRenderer(glCanvas) {
     }
     placedField = solved?.faceField ? registerField(solved.faceField, faceBoxes) : null;
     for (const item of meshes) {
-      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region];
+      // (`hidden`: segments the rig has nothing to hang on this frame, as when only a hand is in view)
+      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !solved.hidden?.has(item.mainSegment);
       item.mesh.visible = !!shown;
       if (!shown) continue;
       const m = item.material;

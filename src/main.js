@@ -182,6 +182,8 @@ function detect(now) {
     if (detectors.hands) {
       const hands = detectors.hands.detectForVideo(video, now);
       out.hands = hands.landmarks;
+      // which hand each is, as the hand model names it (for a mirrored picture)
+      out.handedness = hands.handedness?.map((names) => names[0]?.categoryName ?? null) ?? [];
     } else ensureDetector('hands');
   }
   if (want.face) {
@@ -223,6 +225,7 @@ $('btnCopy').addEventListener('click', async () => {
     pose: round(lastResult.pose),
     world: round(lastResult.world),
     hands: lastResult.hands?.map(round) ?? null,
+    handedness: lastResult.handedness ?? null,
     face: round(lastResult.face),
   };
   try {

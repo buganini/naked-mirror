@@ -151,7 +151,7 @@ export function createRig(meta) {
 
   // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
   // where the picture gives nothing to go by), angles, centre, scale }
-  function solve({ pose, hands, face, blend, mask, focal, world }, w, h, t) {
+  function solve({ pose, hands, handedness, face, blend, mask, focal, world }, w, h, t) {
     // The camera: a pinhole on the picture's axis, `lensLength` pixels in front of the plane the hips are
     // in (z = 0), where one scene unit is one pixel. A point nearer the camera (z > 0) is seen further from
     // the picture's middle than it is, so a pixel and a depth together give a scene point (`lens`), and a
@@ -163,13 +163,67 @@ export function createRig(meta) {
     // the same pixel at another depth
     const atDepth = (q, z) => lens(pixel(q), z);
     const diag = Math.hypot(w, h);
-    const seen = (i) => (pose[i].visibility ?? 1) > 0.5;
+    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > 0.5;
     const smooth = (id, raw) => raw.map((value, k) => {
       const key = `${id}/${k}`;
       if (!filters.has(key)) filters.set(key, new Smoother(k === 2 ? 0.5 : 1.2, k === 2 ? 0.004 : 0.02));
       // filtered in thousandths of the diagonal so the tuning does not depend on resolution
       return (filters.get(key).next((value / diag) * 1000, t) * diag) / 1000;
     });
+
+    // A hand with no arm to hang it on: the hand model found it, but the pose model has no wrist for it
+    // (only the hand is in the picture, or the arm is out of frame). It is drawn where its own landmarks
+    // are, sized as it looks, and as far from the camera as that size puts it once the body's scale is
+    // known. Which hand it is comes from the hand model, whose "Left" and "Right" are for a mirrored
+    // picture and so the other way round here.
+    const sideOf = (n) => (handedness?.[n] === 'Left' ? 'right' : handedness?.[n] === 'Right' ? 'left' : null);
+    const freeHand = (to, hand, side) => {
+      const j = J[side];
+      const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
+      const atlasPalm = sub(j.middleKnuckle, j.wrist);
+      const at = (i) => smooth(`${side}free${i}`, [hand[i].x * w, (1 - hand[i].y) * h, -(hand[i].z ?? 0) * w]);
+      const shown = (a, b) => Math.hypot(at(a)[0] - at(b)[0], at(a)[1] - at(b)[1]);
+      const looks = Math.max(shown(0, 9) / len(atlasPalm), shown(5, 17) / len(atlasKnuckles));
+      if (!(looks > 0)) return null;
+      const depth = state.scale && lensLength < 1e8 ? clamp(lensLength * (1 - state.scale / looks), -lensLength * 0.5, lensLength * 0.8) : 0;
+      const H = (i) => lens(at(i), depth + at(i)[2]);
+      const [wrist, index, middle, pinky] = [H(0), H(5), H(9), H(17)];
+      const palm = sub(middle, wrist);
+      const size = Math.max(len(palm) / len(atlasPalm), len(sub(index, pinky)) / len(atlasKnuckles));
+      const handMatrix = segmentMatrix(frame(atlasPalm, atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), wrist, size, size);
+      to.matrices[segIndex[`${side} hand`]] = handMatrix;
+      for (const [finger, first] of FINGERS) {
+        let from = null;
+        for (let n = 0; n < 3; n++) {
+          const name = `${side} ${finger} ${n}`;
+          const seg = meta.segments[segIndex[name]];
+          from ??= apply(handMatrix, seg.a);
+          const way = sub(H(first + n + 1), H(first + n));
+          if (len(way) < 1e-6) break;
+          to.matrices[segIndex[name]] = segmentMatrix(frame(sub(seg.b, seg.a), atlasKnuckles), seg.a, frame(way, sub(index, pinky)), from, size, size);
+          from = add(from, mul(unit(way), len(sub(seg.b, seg.a)) * size));
+        }
+      }
+      return { wrist, size };
+    };
+    // the segments a hand is made of (everything else of the body is hidden while only hands are drawn)
+    const handParts = (side) => [`${side} hand`, ...FINGERS.flatMap(([finger]) => [0, 1, 2].map((n) => `${side} ${finger} ${n}`))];
+    if (!pose || !seen(POSE.shoulderL) || !seen(POSE.shoulderR)) {
+      // No body to speak of: whatever hands there are, on their own
+      const alone = { matrices: meta.segments.map(() => null), angles: {} };
+      const kept = new Set();
+      (hands ?? []).forEach((hand, n) => {
+        const side = sideOf(n) ?? (kept.has('right hand') ? 'left' : 'right');
+        if (kept.has(`${side} hand`)) return;
+        const drawn = freeHand(alone, hand, side);
+        if (!drawn) return;
+        handParts(side).forEach((name) => kept.add(name));
+        alone.centre ??= drawn.wrist;
+        alone.scale ??= drawn.size;
+      });
+      if (kept.size) alone.hidden = new Set(meta.segments.map((seg) => seg.name).filter((name) => !kept.has(name)));
+      return alone;
+    }
     // Undoing the lens. The pose model gives its landmarks twice: in the picture, where the lens's
     // perspective has already made near things big, and as a 3D reconstruction of the body (`world`:
     // metres about the middle of the hips, x to the picture's right, y down, z away from the camera).
@@ -242,7 +296,6 @@ export function createRig(meta) {
     const out = { matrices: meta.segments.map(() => null), angles: {}, ...out0 };
     const put = (name, m) => (out.matrices[segIndex[name]] = m);
     const get = (name) => out.matrices[segIndex[name]];
-    if (!seen(POSE.shoulderL) || !seen(POSE.shoulderR)) return out;
 
     const SL0 = P(POSE.shoulderL);
     const SR0 = P(POSE.shoulderR);
@@ -531,6 +584,7 @@ export function createRig(meta) {
       if (best && !(handOf[best.side]?.d < best.d)) handOf[best.side] = { hand, d: best.d };
     }
 
+    const armed = new Set(); // hands that an arm carries
     for (const side of ['left', 'right']) {
       const L = side === 'left';
       const j = J[side];
@@ -577,6 +631,7 @@ export function createRig(meta) {
           const rough = !hand && seen(idx('index')) && seen(idx('pinky'));
           const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
           const wristTarget = atDepth(W0, E[2] + (W0[2] - E0[2]));
+          if (hand) armed.add(hand);
           if (hand || rough) {
             let index = hand ? H(5) : U(idx('index'));
             let pinky = hand ? H(17) : U(idx('pinky'));
@@ -843,6 +898,16 @@ export function createRig(meta) {
       out.angles.jawForward = forward / 10;
       bridge('neck', J.spine.neckBase, J.head.base, chest, matrix, add(chestFrame[0], head.sceneFrame[0]));
     }
+    // Hands the hand model found that no arm reached: drawn on their own, and the forearm that would
+    // otherwise trail off toward them (hanging where the pose model lost it) is left out
+    (hands ?? []).forEach((hand, n) => {
+      if (armed.has(hand)) return;
+      const side = Object.keys(handOf).find((name) => handOf[name].hand === hand) ?? sideOf(n);
+      if (!side || get(`${side} hand`)) return;
+      if (!freeHand(out, hand, side)) return;
+      out.hidden ??= new Set();
+      for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) out.hidden.add(name);
+    });
     out.scale = k;
     out.centre = mid(shoulders, hips);
     return out;
