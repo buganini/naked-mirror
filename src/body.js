@@ -299,8 +299,21 @@ export function leg(l) {
   B(foot, 'Phalanges of the toes', 0, (ctx) => [-2, -1, 0, 1, 2].map((k) => drawBone(ctx, along(0.82 - Math.abs(k + 2) * 0.012, k * 0.43), along(1 - (k + 2) * 0.03, k * 0.47), (k === -2 ? 0.22 : 0.14) * fw, 1.3, 1.1)));
   L(foot, 'Deltoid ligament', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sm, 0.03 * U)), along(0.36, -0.7)], 0.3 * fw));
   L(foot, 'Lateral ankle ligaments', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sl, 0.04 * U)), along(0.3, 0.7)], 0.22 * fw));
-  L(foot, 'Plantar aponeurosis', -0.5, (ctx) => drawLigament(ctx, [heel, along(0.5), along(0.8)], 0.5 * fw));
+  // Top of the foot (k < 0 is the big-toe side)
+  M(foot, 'Dorsal interossei of the foot', 0.5, (ctx) => [-2, -1, 0, 1].map((k) => drawMuscle(ctx, along(0.52, (k + 0.5) * 0.28), along(0.78, (k + 0.5) * 0.42), 0.09 * fw, { ta: 0.02, tb: 0.1, shade: 0.88 })));
   M(foot, 'Extensor digitorum brevis', 1, sp(along(0.36, 0.5), along(0.72, 0.3), 0.3 * fw, { ta: 0.02, tb: 0.3, s: -plantar * 0.6, shade: 0.95 }));
+  M(foot, 'Extensor hallucis brevis', 1, sp(along(0.36, 0.2), along(0.75, -0.75), 0.18 * fw, { ta: 0.02, tb: 0.3, s: -plantar * 0.6, shade: 1.06 }));
+  // Sole of the foot: under the bones, deepest layer listed first, with the plantar aponeurosis covering them all
+  M(foot, 'Plantar interossei', -0.5, (ctx) => [-1, 0, 1].map((k) => drawMuscle(ctx, along(0.54, (k + 0.5) * 0.28), along(0.76, (k + 0.5) * 0.42), 0.07 * fw, { ta: 0.02, tb: 0.1, shade: 0.8 })));
+  M(foot, 'Adductor hallucis', -1, sp(along(0.5, 0.25), along(0.8, -0.8), 0.2 * fw, { ta: 0.02, tb: 0.1, shade: 0.85 }));
+  M(foot, 'Flexor hallucis brevis', -1, sp(along(0.46, -0.45), along(0.8, -0.86), 0.2 * fw, { ta: 0.02, tb: 0.1, s: plantar * 0.5, shade: 0.9 }));
+  M(foot, 'Flexor digiti minimi brevis of the foot', -1, sp(along(0.5, 0.75), along(0.78, 0.9), 0.14 * fw, { ta: 0.02, tb: 0.1, s: plantar * 0.5, shade: 0.9 }));
+  M(foot, 'Quadratus plantae', -1.5, sp(along(0.14, 0.15), along(0.5, 0), 0.3 * fw, { ta: 0.02, tb: 0.1, s: plantar * 0.5, shade: 0.85 }));
+  M(foot, 'Lumbricals of the foot', -2, (ctx) => [-1, 0, 1, 2].map((k) => drawMuscle(ctx, along(0.5, k * 0.2), along(0.8, k * 0.42 - 0.12), 0.07 * fw, { ta: 0.02, tb: 0.12, shade: 1.1 })));
+  M(foot, 'Flexor digitorum brevis', -3, sp(along(0.1), along(0.74), 0.42 * fw, { peak: 0.45, ta: 0.02, tb: 0.2, s: plantar * 0.5 }));
+  M(foot, 'Abductor hallucis', -3, sp(along(0.08, -0.6), along(0.8, -1.0), 0.26 * fw, { c: along(0.4, -1.25), peak: 0.4, ta: 0.02, tb: 0.2, shade: 1.06 }));
+  M(foot, 'Abductor digiti minimi of the foot', -3, sp(along(0.08, 0.6), along(0.78, 1.0), 0.22 * fw, { c: along(0.4, 1.2), peak: 0.4, ta: 0.02, tb: 0.2, shade: 1.06 }));
+  L(foot, 'Plantar aponeurosis', -4, (ctx) => drawLigament(ctx, [heel, along(0.5), along(0.8)], 0.5 * fw));
 
   const zOf = (a, b) => (a.z + b.z) / 2;
   return [
