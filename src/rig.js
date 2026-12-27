@@ -521,6 +521,7 @@ export function createRig(meta) {
       // hinge in front of the ears, slide to one side, and slide forward.
       let open = clamp((blend?.jawOpen ?? 0) * 1.3, 0, 1) * 0.5;
       let side = ((blend?.jawLeft ?? 0) - (blend?.jawRight ?? 0)) * 12; // mm, toward the subject's left
+      let forward = (blend?.jawForward ?? 0) * 7; // mm
       if (head.face) {
         const scale2 = head.along * head.along;
         // scene offset from the bridge of the nose → millimetres in the atlas
@@ -540,14 +541,22 @@ export function createRig(meta) {
         }
         // Sideways: the chin against the midline of the face
         side = clamp((chin[0] - midline) * 0.85, -14, 14);
+        // Forward: how far the chin stands ahead of where the swing alone would leave it (−Y is forward),
+        // measured from the furthest back it has been, which creeps forward slowly to forget a bad frame.
+        // The face model's own score for this hardly ever moves, so the larger of the two is used.
+        const swung = apply(turnAboutX(J.head.jawHinge, open), J.head.chin)[1] - J.head.chin[1];
+        const depth = chin[1] - swung;
+        state.chinBack = Math.max(depth, (state.chinBack ?? depth) - 0.01);
+        forward = Math.max(forward, clamp(state.chinBack - depth - 1.5, 0, 10));
       }
       const slide = turnAboutX(J.head.jawHinge, open);
       slide[12] += side; // the atlas's +X is the subject's left
-      slide[13] -= (blend?.jawForward ?? 0) * 7; // −Y is forward; depth is too coarse to measure this
+      slide[13] -= forward; // −Y is forward
       put('jaw', multiply(matrix, slide));
       out.faceField = head.face ? faceField(head, matrix, slide, open, blend) : null;
       out.angles.jaw = open;
       out.angles.jawSide = side / 12;
+      out.angles.jawForward = forward / 10;
       bridge('neck', J.spine.neckBase, J.head.base, chest, matrix, add(chestFrame[0], head.sceneFrame[0]));
     }
     out.scale = k;

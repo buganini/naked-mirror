@@ -34,7 +34,7 @@ const RULES = [
   // Jaw
   [/masseter|temporalis|medial pterygoid/, (a, b, r) => -clamp((r.jaw ?? 0) / 0.5, 0, 1)],
   // the lateral pterygoid of one side pulls the jaw toward the other
-  [/lateral pterygoid/, (a, b, r, s) => Math.max(clamp((r.jaw ?? 0) / 0.5, 0, 1), (s === 'Left' ? -1 : 1) * (r.jawSide ?? 0), b.jawForward ?? 0)],
+  [/lateral pterygoid/, (a, b, r, s) => Math.max(clamp((r.jaw ?? 0) / 0.5, 0, 1), (s === 'Left' ? -1 : 1) * (r.jawSide ?? 0), Math.max(b.jawForward ?? 0, r.jawForward ?? 0))],
   [/digastric|mylohyoid|geniohyoid/, (a, b, r) => clamp((r.jaw ?? 0) / 0.5, 0, 1)],
   // Face, from the face model's blendshape scores
   [/zygomaticus|risorius|levator anguli oris/, (a, b, r, s) => (b[`mouthSmile${s}`] ?? 0) * 1.2],
