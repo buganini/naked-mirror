@@ -105,7 +105,7 @@ export function createRig(meta) {
   const J = meta.joints;
   const segIndex = Object.fromEntries(meta.segments.map((s, i) => [s.name, i]));
   const filters = new Map();
-  const state = { scale: null, lengths: {}, girth: {} };
+  const state = { scale: null, lengths: {}, girth: {}, toward: {} };
 
   // The soft parts of the face are moved by the landmarks on the lips, brows and eyelids. Each of those is
   // carried into the skull's own coordinates (atlas millimetres) and compared with where it rests in a
@@ -251,7 +251,14 @@ export function createRig(meta) {
     // atlas's proportion, grows at once when the picture shows it longer, and otherwise drifts down toward
     // the longest it has looked recently, never below 80%.
     // `fix(end)` may move the end in depth (to keep an arm out of the trunk, say).
-    const reach = (name, from, to, atlasLength, scale, fix) => {
+    const reach = (name, from, to, atlasLength, scale, fix, direct = false) => {
+      // A finger bone: the hand model gives each joint in three dimensions, so the bone simply points
+      // along its landmarks at its own length. Working the lean out from foreshortening instead would
+      // leave its direction in depth to the sign of a tiny, noisy difference, and the finger would flick.
+      if (direct) {
+        const way = sub(to, from);
+        if (len(way) > 1e-6) return { end: add(from, mul(unit(way), atlasLength * scale)), along: scale };
+      }
       let flatTo = [to[0] - from[0], to[1] - from[1], 0];
       let seenLength = len(flatTo);
       // A bone cannot be far longer than the skeleton allows: a landmark that would stretch it further is
@@ -265,15 +272,21 @@ export function createRig(meta) {
       const ratio = clamp(seenLength / (atlasLength * scale), 0.8, 1.6);
       state.lengths[name] = Math.max(ratio, (state.lengths[name] ?? 1) * 0.9995);
       const trueLength = atlasLength * scale * state.lengths[name];
-      const depth = seenLength >= trueLength ? 0 : Math.sqrt(trueLength * trueLength - seenLength * seenLength) * (to[2] >= from[2] ? 1 : -1);
+      // Toward the camera or away: the landmarks' own depth decides, but it has to disagree clearly with
+      // the last answer before the segment is flipped, or it would flicker whenever the two are level
+      const dz = to[2] - from[2];
+      const was = state.toward[name] ?? (dz >= 0 ? 1 : -1);
+      const toward = dz * was < -0.12 * trueLength ? -was : was;
+      state.toward[name] = toward;
+      const depth = seenLength >= trueLength ? 0 : Math.sqrt(trueLength * trueLength - seenLength * seenLength) * toward;
       let end = add(from, [flatTo[0], flatTo[1], depth]);
       if (fix) end = fix(end);
       return { end, along: len(sub(end, from)) / atlasLength };
     };
     // scale: pixels per millimetre across the segment (the hand and fingers have their own, since a hand
     // held toward the camera looks bigger than the body's scale makes it)
-    const limb = (name, atlasA, atlasB, atlasRef, from, to, ref, scale = k, fix = null) => {
-      const { end, along } = reach(name, from, to, len(sub(atlasB, atlasA)), scale, fix);
+    const limb = (name, atlasA, atlasB, atlasRef, from, to, ref, scale = k, fix = null, direct = false) => {
+      const { end, along } = reach(name, from, to, len(sub(atlasB, atlasA)), scale, fix, direct);
       const kind = name.replace(/^(left|right) /, '');
       if (mask && GIRTH[kind]) fitGirth(name, GIRTH[kind], from, end);
       put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasRef), atlasA, frame(sub(end, from), ref), from, along, scale * (state.girth[name] ?? 1)));
@@ -436,7 +449,7 @@ export function createRig(meta) {
                   const seg = meta.segments[segIndex[name]];
                   const lm = first + n; // the landmark at this bone's near end
                   from ??= apply(handMatrix, seg.a);
-                  from = limb(name, seg.a, seg.b, atlasKnuckles, from, add(from, sub(H(lm + 1), H(lm))), sub(index, pinky), palmScale);
+                  from = limb(name, seg.a, seg.b, atlasKnuckles, from, add(from, sub(H(lm + 1), H(lm))), sub(index, pinky), palmScale, null, true);
                 }
                 if (finger !== 'thumb') curl += angle(sub(H(first + 2), H(first + 1)), sub(H(first), H(0))) / 4;
               }
