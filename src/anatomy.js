@@ -88,6 +88,10 @@ function armParts(g) {
     musclePart('Brachialis', sideLayer(flexZ, 1.5, -0.5), (ctx) => drawMuscle(ctx, add(lerp(S, E, 0.48), mul(nf, 0.03 * U)), add(E, mul(fd, 0.07 * dist(E, W))), 0.05 * U, {
       c: add(lerp(S, E, 0.8), mul(nf, 0.07 * U)), ta: 0.03, tb: 0.1, s: sFlexor, shade: 0.85,
     })),
+    // Deep to the biceps, on the inner side of the arm
+    musclePart('Coracobrachialis', sideLayer(flexZ, 1.2, -0.3), (ctx) => drawMuscle(ctx, add(S, mul(nf, 0.04 * U)), add(lerp(S, E, 0.5), mul(nf, 0.02 * U)), 0.03 * U, {
+      ta: 0.05, tb: 0.08, s: clamp(-ud.y, -1, 1), shade: 0.8,
+    })),
     // Bulges as the elbow flexes
     musclePart('Biceps brachii', sideLayer(flexZ, 2, -1), (ctx) => drawMuscle(ctx, add(S, mul(nf, 0.03 * U)), add(E, mul(fd, 0.14 * dist(E, W))), 0.075 * U * (1 + 0.45 * flex), {
       c: add(lerp(S, E, 0.55), mul(nf, (0.11 + 0.05 * flex) * U)),
@@ -108,6 +112,22 @@ function armParts(g) {
       }))),
     musclePart('Anconeus', sideLayer(-foreZ, 1, -2), (ctx) => drawMuscle(ctx, add(E, mul(nb2, 0.03 * U)), add(lerp(E, W, 0.2), mul(nb2, 0.045 * U)), 0.02 * U, {
       ta: 0.02, tb: 0.05, s: -sFlexor, shade: 0.95,
+    })),
+    // Deep layer of the forearm, lying on the bones and the interosseous membrane
+    musclePart('Supinator', sideLayer(-foreZ, 0.5, -0.5), (ctx) => drawMuscle(ctx, add(E, mul(n2, -re * 0.02 * U)), add(lerp(E, W, 0.3), mul(n2, re * 0.04 * U)), 0.03 * U, {
+      ta: 0.03, tb: 0.05, shade: 0.8,
+    })),
+    musclePart('Abductor pollicis longus', sideLayer(-foreZ, 0.6, -0.6), (ctx) => drawMuscle(ctx, add(lerp(E, W, 0.45), mul(n2, -pr * 0.02 * U)), add(W, mul(n2, pr * 0.055 * U)), 0.018 * U, {
+      ta: 0.03, tb: 0.35, shade: 0.82,
+    })),
+    musclePart('Flexor digitorum profundus', sideLayer(foreZ, 0.6, -0.6), (ctx) => drawMuscle(ctx, add(lerp(E, W, 0.12), mul(n2, -re * 0.03 * U)), add(W, mul(n2, -pr * 0.015 * U)), 0.04 * U, {
+      peak: 0.4, ta: 0.02, tb: 0.3, s: grip, shade: 0.76,
+    })),
+    musclePart('Flexor pollicis longus', sideLayer(foreZ, 0.6, -0.6), (ctx) => drawMuscle(ctx, add(lerp(E, W, 0.35), mul(n2, re * 0.035 * U)), add(W, mul(n2, pr * 0.035 * U)), 0.022 * U, {
+      ta: 0.02, tb: 0.3, s: grip, shade: 0.8,
+    })),
+    musclePart('Pronator quadratus', sideLayer(foreZ, 0.5, -0.5), (ctx) => drawMuscle(ctx, sub(lerp(E, W, 0.88), mul(n2, pr * 0.05 * U)), add(lerp(E, W, 0.88), mul(n2, pr * 0.05 * U)), 0.045 * U, {
+      peak: 0.5, ta: 0.04, tb: 0.04, shade: 0.78,
     })),
     musclePart('Flexor digitorum superficialis', sideLayer(foreZ, 1.9, -0.9), (ctx) => drawMuscle(ctx, add(E, mul(nf2, 0.04 * U)), add(W, mul(nf2, 0.02 * U)), 0.05 * U, {
       c: add(lerp(E, W, 0.4), mul(nf2, 0.1 * U)), peak: 0.4, ta: 0.03, tb: 0.25, s: grip, shade: 0.82,
@@ -450,15 +470,20 @@ export function createRenderer() {
         seen.add('trunk');
         let [SL, SR, HL, HR, earL, earR, nose] = smoothed('trunk', [11, 12, 23, 24, 7, 8, 0].map((i) => px(pose[i])), scale, now);
         if (!hipsOk) {
-          // Hips out of frame (typical at a desk): assume an upright trunk hanging below the shoulders
-          const outL = unit(sub(SL, SR));
-          let down = perp(outL);
-          if (down.y < 0) down = mul(down, -1);
+          // Hips out of frame (typical at a desk): assume a level pelvis sitting below the shoulders. It only
+          // drifts slowly after them, so tilting the shoulders or leaning to one side bends the spine
+          // instead of swinging the whole trunk like a board.
           const sw = dist(SL, SR);
-          const Pc = add(lerp(SL, SR, 0.5), mul(down, 1.45 * sw));
+          const mid = lerp(SL, SR, 0.5);
+          const seatX = trunkState.seatX === undefined || Math.abs(trunkState.seatX - mid.x) > 1.2 * sw ? mid.x : trunkState.seatX + (mid.x - trunkState.seatX) * 0.01;
+          trunkState.seatX = seatX;
+          const outL = { x: Math.sign(SL.x - SR.x) || 1, y: 0 };
+          const Pc = { x: seatX, y: mid.y + 1.45 * sw };
           const z = (SL.z + SR.z) / 2;
           HL = { ...add(Pc, mul(outL, 0.26 * sw)), z };
           HR = { ...sub(Pc, mul(outL, 0.26 * sw)), z };
+        } else {
+          trunkState.seatX = undefined;
         }
         if (want.torso && shouldersOk) {
           const elbow = { left: 13, right: 14 };

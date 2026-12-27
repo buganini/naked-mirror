@@ -140,7 +140,7 @@ export function trunk(t) {
   for (const side of SIDES) {
     ligament(named('Acromioclavicular ligament', side), 0.6, (ctx) => drawLigament(ctx, [add(S[side], mul(up, 0.05 * T)), add(add(S[side], mul(up, 0.03 * T)), mul(outOf[side], 0.05 * sw))], 0.014 * sw));
     ligament(named('Glenohumeral ligaments', side), 0.6, (ctx) => drawLigament(ctx, [add(S[side], mul(outOf[side], -0.05 * sw)), add(S[side], mul(armDir(side), 0.05 * sw))], 0.02 * sw));
-    ligament(named('Sacroiliac ligaments', side), 0.2, (ctx) => drawLigament(ctx, [add(spineEnd, mul(hipOut[side], 0.12 * pw)), add(add(spineEnd, mul(hipOut[side], 0.3 * pw)), mul(down, 0.08 * pw))], 0.03 * pw));
+    ligament(named('Sacroiliac ligaments', side), front ? -3.5 : 0.2, (ctx) => drawLigament(ctx, [add(spineEnd, mul(hipOut[side], 0.12 * pw)), add(add(spineEnd, mul(hipOut[side], 0.3 * pw)), mul(down, 0.08 * pw))], 0.03 * pw));
     if (front) ligament(named('Inguinal ligament', side), 3.5, (ctx) => drawLigament(ctx, [pelvis.asis(side), pelvis.pubis(side)], 0.022 * pw));
   }
 
@@ -162,6 +162,34 @@ export function trunk(t) {
         s: bendOf[side], shade: 0.92, lineWidth: lw,
         fibers: [0.45, 0.58, 0.7].map((a) => [tp(side, a, 0.41), tp(side, a + 0.2, 0.15)]),
       }));
+      // Deep layer: under the pectoralis, the external oblique and the rectus. Seen by lowering muscle opacity.
+      const coracoid = add(lerp(S[side], N, 0.16), mul(down, 0.03 * T));
+      muscle(named('Intercostal muscles', side), -1.5, (ctx) => drawSheet(ctx, [tp(side, 0.05, 0.04), tp(side, 0.1, 0.3), tp(side, 0.3, 0.43), tp(side, 0.52, 0.4), tp(side, 0.56, 0.24), tp(side, 0.38, 0.04)], {
+        shade: 0.78, lineWidth: lw,
+        fibers: [0.12, 0.2, 0.28, 0.36, 0.44].map((a) => [tp(side, a, 0.06), tp(side, a + 0.08, 0.4)]),
+      }));
+      muscle(named('Transversus abdominis', side), 0.3, (ctx) => drawSheet(ctx, [tp(side, 0.44, 0.38), tp(side, 0.42, 0.1), tp(side, 0.96, 0.1), pelvis.asis(side), tp(side, 0.62, 0.4)], {
+        s: clamp(flexion * 0.6, -1, 1), shade: 0.8, lineWidth: lw,
+        fibers: [0.5, 0.6, 0.7, 0.8].map((a) => [tp(side, a, 0.1), tp(side, a, 0.38)]),
+      }));
+      muscle(named('Psoas major', side), 0.4, (ctx) => drawMuscle(ctx, tp(side, uThoracic, 0.03), add(lerp(H[side], Pc, 0.18), mul(dH, 0.06 * T)), 0.04 * sw, {
+        c: tp(side, uSacrum, 0.12), ta: 0.03, tb: 0.15, s: clamp(flexion, -1, 1), shade: 0.85,
+      }));
+      muscle(named('Iliacus', side), 0.35, (ctx) => drawSheet(ctx, [pelvis.crestLat(side), pelvis.crestMed(side), add(lerp(H[side], Pc, 0.18), mul(dH, 0.06 * T)), pelvis.asis(side)], {
+        s: clamp(flexion, -1, 1), shade: 0.82, lineWidth: lw,
+        fibers: [0.3, 0.6].map((a) => [lerp(pelvis.crestLat(side), pelvis.crestMed(side), a), add(lerp(H[side], Pc, 0.18), mul(dH, 0.06 * T))]),
+      }));
+      muscle(named('Internal oblique', side), 0.6, (ctx) => drawSheet(ctx, [pelvis.asis(side), tp(side, 0.62, 0.41), tp(side, 0.46, 0.34), tp(side, 0.44, 0.13), tp(side, 0.94, 0.12)], {
+        s: bendOf[side], shade: 0.86, lineWidth: lw,
+        // Fibres fan up and inward from the hip, at right angles to the external oblique's
+        fibers: [0.5, 0.62, 0.74, 0.86].map((a) => [pelvis.asis(side), tp(side, a, 0.14)]),
+      }));
+      muscle(named('Pectoralis minor', side), 0.8, (ctx) => drawSheet(ctx, [coracoid, tp(side, 0.17, 0.27), tp(side, 0.25, 0.3), tp(side, 0.32, 0.31)], {
+        s: clamp(-raised, -1, 1), shade: 0.84, lineWidth: lw,
+        fibers: [0.17, 0.25, 0.32].map((a) => [coracoid, tp(side, a, 0.29)]),
+      }));
+      muscle(named('Subclavius', side), 0.8, (ctx) => drawMuscle(ctx, tp(side, 0.055, 0.1), lerp(tp(side, 0.055, 0.1), S[side], 0.65), 0.014 * sw, { ta: 0.05, tb: 0.05, shade: 0.84 }));
+      muscle(named('Scalenes', side), 0.8, (ctx) => drawMuscle(ctx, neck.at(0.55), tp(side, 0.05, 0.13), 0.026 * sw, { ta: 0.05, tb: 0.08, shade: 0.84 }));
       if (ear[side]) {
         // Turning the head toward one side shortens the opposite sternocleidomastoid
         const yaw = t.nose ? clamp(dot(sub(t.nose, mid(t.earL, t.earR)), outOf.left) / (dist(t.earL, t.earR) || 1) * 3, -1, 1) : 0;
@@ -177,6 +205,26 @@ export function trunk(t) {
         // Control point chosen so the belly passes through the spine's midpoint and follows its bend
         c: sub(mul(tp(side, uSacrum / 2, 0.055), 2), mid(tp(side, uSacrum, 0.06), tp(side, 0.04, 0.05))),
         ta: 0.03, tb: 0.05, s: -flexion, shade: 0.88,
+      }));
+      // Deep layer of the back and shoulder blade, under the trapezius and latissimus
+      muscle(named('Quadratus lumborum', side), 0.3, (ctx) => drawSheet(ctx, [pelvis.crestMed(side), tp(side, uSacrum, 0.035), tp(side, uThoracic, 0.035), tp(side, uThoracic + 0.02, 0.17), lerp(pelvis.crestMed(side), pelvis.crestLat(side), 0.35)], {
+        s: bendOf[side], shade: 0.8, lineWidth: lw,
+        fibers: [0.06, 0.12].map((a) => [tp(side, uThoracic + 0.01, a), lerp(pelvis.crestMed(side), pelvis.crestLat(side), a * 2)]),
+      }));
+      muscle(named('Rhomboids', side), 1.2, (ctx) => drawSheet(ctx, [tp(side, 0.03, 0.02), tp(side, 0.2, 0.02), tp(side, 0.31, 0.2), tp(side, 0.13, 0.19)], {
+        s: clamp(-across, -1, 1), shade: 0.84, lineWidth: lw,
+        fibers: [0.08, 0.14].map((a) => [tp(side, a, 0.02), tp(side, a + 0.11, 0.2)]),
+      }));
+      muscle(named('Levator scapulae', side), 1.2, (ctx) => drawMuscle(ctx, neck.at(0.75), tp(side, 0.1, 0.19), 0.022 * sw, { ta: 0.05, tb: 0.05, shade: 0.84 }));
+      if (ear[side]) {
+        muscle(named('Splenius capitis', side), 0.8, (ctx) => drawMuscle(ctx, tp(side, 0.07, 0.012), lerp(skullBase, ear[side], 0.6), 0.03 * sw, { ta: 0.04, tb: 0.04, shade: 0.82 }));
+      }
+      muscle(named('Supraspinatus', side), 1.4, (ctx) => drawMuscle(ctx, tp(side, 0.1, 0.19), add(S[side], mul(up, 0.01 * T)), 0.035 * sw, {
+        ta: 0.02, tb: 0.12, s: clamp(raised, -1, 1), shade: 0.86,
+      }));
+      muscle(named('Teres minor', side), 1.4, (ctx) => drawMuscle(ctx, tp(side, 0.3, 0.3), add(S[side], mul(down, 0.05 * T)), 0.022 * sw, { ta: 0.02, tb: 0.1, s: clamp(-across, -1, 1), shade: 0.86 }));
+      muscle(named('Teres major', side), 1.4, (ctx) => drawMuscle(ctx, tp(side, 0.38, 0.27), ins, 0.035 * sw, {
+        ta: 0.02, tb: 0.12, s: clamp(Math.min(0, ud.y) * 1.2 + across * 0.5, -1, 1), shade: 0.86,
       }));
       muscle(named('Infraspinatus', side), 1.5, (ctx) => drawMuscle(ctx, tp(side, 0.24, 0.22), add(S[side], mul(down, 0.03 * T)), 0.05 * sw, {
         ta: 0.02, tb: 0.1, s: clamp(-across, -1, 1), shade: 0.92,
@@ -282,6 +330,22 @@ export function leg(l) {
   M(thigh, 'Gluteus medius', front ? -0.5 : 1, sp(pelvis.crestLat(side), pelvis.trochanter(side), 0.07 * pw * 2, {
     peak: 0.4, ta: 0.02, tb: 0.1, s: clamp(abd * 2.5, -1, 1), shade: 0.95,
   }));
+  // Deep layer of the hip and thigh
+  M(thigh, 'Gluteus minimus', front ? -0.7 : 0.5, sp(lerp(pelvis.crestLat(side), H, 0.3), pelvis.trochanter(side), 0.05 * pw * 2, {
+    peak: 0.4, ta: 0.02, tb: 0.12, s: clamp(abd * 2.5, -1, 1), shade: 0.82,
+  }));
+  M(thigh, 'Gracilis', front ? -1.5 : 0.6, sp(pelvis.pubis(side), add(add(K, mul(tm, 0.045 * U)), mul(td, 0.05 * U)), 0.016 * U, {
+    c: add(lerp(pelvis.pubis(side), K, 0.5), mul(tm, 0.075 * U)), ta: 0.03, tb: 0.2, s: clamp(-abd * 2.5, -1, 1), shade: 0.8,
+  }));
+  if (front) {
+    M(thigh, 'Pectineus', 0.6, sp(lerp(pelvis.pubis(side), H, 0.2), add(lerp(H, K, 0.22), mul(tm, 0.015 * U)), 0.028 * U, { ta: 0.03, tb: 0.08, s: clamp(hflex - abd * 2, -1, 1), shade: 0.82 }));
+    M(thigh, 'Vastus intermedius', 0.5, sp(lerp(H, K, 0.2), K, 0.045 * U, { peak: 0.45, ta: 0.02, tb: 0.15, s: sQuad, shade: 0.8 }));
+  } else {
+    M(thigh, 'Piriformis', 1.5, sp(lerp(pelvis.sacrumTop, pelvis.Pc, 0.35), pelvis.trochanter(side), 0.035 * pw * 2, { ta: 0.03, tb: 0.15, shade: 0.82 }));
+    M(thigh, 'Adductor magnus', 0.5, sp(pelvis.ischium(side), add(K, mul(tm, 0.035 * U)), 0.05 * U, {
+      c: add(lerp(H, K, 0.4), mul(tm, 0.06 * U)), peak: 0.35, ta: 0.02, tb: 0.2, s: clamp(-abd * 2.5, -1, 1), shade: 0.8,
+    }));
+  }
   if (front) {
     M(thigh, 'Vastus lateralis', 1, sp(add(lerp(H, K, 0.15), mul(tl, 0.05 * U)), add(K, mul(tl, 0.03 * U)), 0.05 * U, {
       c: add(lerp(H, K, 0.5), mul(tl, 0.13 * U)), ta: 0.03, tb: 0.1, s: sQuad, shade: 0.92,
@@ -331,6 +395,16 @@ export function leg(l) {
   const calf = (head, n, hw, shade) => sp(add(add(K, mul(n, 0.03 * U)), mul(td, -0.03 * U)), A, hw, {
     c: add(lerp(K, A, 0.25), mul(n, 0.1 * U)), peak: 0.33, ta: 0.02, tb: 0.42, s: clamp(plantar + kflex * 0.3, -1, 1), shade,
   });
+  // Deep layer of the lower leg: the deep posterior compartment lies against the bones, under the soleus
+  const deep = (k) => (front ? -k - 2 : k);
+  M(shank, 'Tibialis posterior', deep(0.3), sp(lerp(K, A, 0.2), add(A, mul(sm, 0.035 * U)), 0.03 * U, { peak: 0.4, ta: 0.02, tb: 0.3, s: plantar, shade: 0.78 }));
+  M(shank, 'Flexor digitorum longus', deep(0.4), sp(add(lerp(K, A, 0.3), mul(sm, 0.035 * U)), add(A, mul(sm, 0.04 * U)), 0.02 * U, { ta: 0.02, tb: 0.35, s: plantar, shade: 0.82 }));
+  M(shank, 'Flexor hallucis longus', deep(0.4), sp(add(lerp(K, A, 0.4), mul(sl, 0.035 * U)), add(A, mul(sm, 0.02 * U)), 0.024 * U, { ta: 0.02, tb: 0.3, s: plantar, shade: 0.82 }));
+  M(shank, 'Popliteus', deep(0.5), sp(add(add(K, mul(sl, 0.04 * U)), mul(td, -0.015 * U)), add(lerp(K, A, 0.16), mul(sm, 0.03 * U)), 0.026 * U, { ta: 0.05, tb: 0.05, s: clamp(kflex, -1, 1), shade: 0.8 }));
+  M(shank, 'Fibularis brevis', 0.8, sp(add(lerp(K, A, 0.5), mul(sl, 0.055 * U)), add(A, mul(sl, 0.05 * U)), 0.02 * U, { ta: 0.02, tb: 0.3, s: clamp(plantar * 0.7, -1, 1), shade: 0.84 }));
+  if (front) {
+    M(shank, 'Extensor hallucis longus', 1.2, sp(add(lerp(K, A, 0.4), mul(sl, 0.03 * U)), add(A, mul(sm, 0.0 * U)), 0.018 * U, { ta: 0.02, tb: 0.4, s: -plantar, shade: 0.82 }));
+  }
   M(shank, 'Soleus', front ? -2 : 1, sp(lerp(K, A, 0.18), A, 0.06 * U, { peak: 0.5, ta: 0.02, tb: 0.22, s: plantar, shade: 0.88 }));
   M(shank, 'Gastrocnemius (medial head)', front ? -1 : 2, calf('medial', sm, 0.048 * U, 1));
   M(shank, 'Gastrocnemius (lateral head)', front ? -1 : 2, calf('lateral', sl, 0.042 * U, 0.94));

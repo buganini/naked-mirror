@@ -53,6 +53,16 @@ const ZH_TW = {
   'Flexor digiti minimi brevis of the foot': '屈小趾短肌', 'Quadratus plantae': '足底方肌', 'Lumbricals of the foot': '足蚓狀肌',
   'Flexor digitorum brevis': '屈趾短肌', 'Abductor hallucis': '外展拇肌(足)', 'Abductor digiti minimi of the foot': '外展小趾肌',
 
+  // Deep muscles
+  'Intercostal muscles': '肋間肌', 'Transversus abdominis': '腹橫肌', 'Internal oblique': '腹內斜肌', 'Psoas major': '腰大肌', 'Iliacus': '髂肌',
+  'Pectoralis minor': '胸小肌', 'Subclavius': '鎖骨下肌', 'Scalenes': '斜角肌', 'Quadratus lumborum': '腰方肌', 'Rhomboids': '菱形肌',
+  'Levator scapulae': '提肩胛肌', 'Splenius capitis': '頭夾肌', 'Supraspinatus': '棘上肌', 'Teres minor': '小圓肌', 'Teres major': '大圓肌',
+  'Gluteus minimus': '臀小肌', 'Gracilis': '股薄肌', 'Pectineus': '恥骨肌', 'Vastus intermedius': '股中間肌', 'Piriformis': '梨狀肌',
+  'Adductor magnus': '內收大肌', 'Tibialis posterior': '脛後肌', 'Flexor digitorum longus': '屈趾長肌', 'Flexor hallucis longus': '屈拇長肌(足)',
+  'Popliteus': '膕肌', 'Fibularis brevis': '腓骨短肌', 'Extensor hallucis longus': '伸拇長肌(足)',
+  'Coracobrachialis': '喙肱肌', 'Supinator': '旋後肌', 'Abductor pollicis longus': '外展拇長肌', 'Flexor digitorum profundus': '屈指深肌',
+  'Flexor pollicis longus': '屈拇長肌', 'Pronator quadratus': '旋前方肌',
+
   // Ligaments
   'Anterior longitudinal ligament': '前縱韌帶', 'Supraspinous ligament': '棘上韌帶', 'Acromioclavicular ligament': '肩鎖韌帶',
   'Glenohumeral ligaments': '盂肱韌帶', 'Sacroiliac ligaments': '薦髂韌帶', 'Inguinal ligament': '腹股溝韌帶',
@@ -137,22 +147,22 @@ const SHAPES = {
 const SHAPE_OF = {};
 const shape = (key, names) => names.forEach((n) => (SHAPE_OF[n] = key));
 shape('circular', ['Orbicularis oculi', 'Orbicularis oris']);
-shape('convergent', ['Pectoralis major', 'Latissimus dorsi', 'Temporalis', 'Trapezius', 'Trapezius (upper fibres)', 'Gluteus medius',
+shape('convergent', ['Pectoralis minor', 'Iliacus', 'Gluteus minimus', 'Adductor magnus', 'Supraspinatus', 'Piriformis', 'Pectoralis major', 'Latissimus dorsi', 'Temporalis', 'Trapezius', 'Trapezius (upper fibres)', 'Gluteus medius',
   'Infraspinatus', 'Serratus anterior', 'Anconeus', 'Adductors', 'Adductor pollicis', 'Adductor hallucis']);
-shape('fusiform', ['Biceps brachii', 'Brachialis', 'Brachioradialis', 'Pronator teres', 'Flexor carpi radialis', 'Palmaris longus',
+shape('fusiform', ['Psoas major', 'Coracobrachialis', 'Teres major', 'Teres minor', 'Biceps brachii', 'Brachialis', 'Brachioradialis', 'Pronator teres', 'Flexor carpi radialis', 'Palmaris longus',
   'Extensor carpi radialis', 'Biceps femoris', 'Semitendinosus & semimembranosus', 'Tensor fasciae latae', 'Lumbricals', 'Lumbricals of the foot',
   'Abductor pollicis brevis', 'Flexor pollicis brevis', 'Abductor digiti minimi', 'Flexor digiti minimi brevis', 'Abductor hallucis',
   'Abductor digiti minimi of the foot', 'Flexor hallucis brevis', 'Flexor digiti minimi brevis of the foot', 'Flexor digitorum brevis',
   'Extensor digitorum brevis', 'Extensor hallucis brevis']);
-shape('strap', ['Sartorius', 'Rectus abdominis', 'Sternocleidomastoid', 'Erector spinae', 'Zygomaticus major', 'Zygomaticus minor', 'Risorius',
+shape('strap', ['Gracilis', 'Pectineus', 'Subclavius', 'Scalenes', 'Levator scapulae', 'Splenius capitis', 'Supinator', 'Sartorius', 'Rectus abdominis', 'Sternocleidomastoid', 'Erector spinae', 'Zygomaticus major', 'Zygomaticus minor', 'Risorius',
   'Levator labii superioris', 'Levator labii superioris alaeque nasi', 'Levator anguli oris', 'Depressor septi nasi', 'Corrugator supercilii',
   'Depressor supercilii', 'Procerus', 'Mentalis']);
-shape('sheet', ['External oblique', 'Platysma', 'Frontalis', 'Buccinator', 'Nasalis', 'Depressor anguli oris', 'Depressor labii inferioris']);
-shape('quadrate', ['Quadratus plantae', 'Opponens pollicis', 'Opponens digiti minimi']);
+shape('sheet', ['Internal oblique', 'Transversus abdominis', 'Intercostal muscles', 'External oblique', 'Platysma', 'Frontalis', 'Buccinator', 'Nasalis', 'Depressor anguli oris', 'Depressor labii inferioris']);
+shape('quadrate', ['Quadratus plantae', 'Opponens pollicis', 'Opponens digiti minimi', 'Pronator quadratus', 'Quadratus lumborum', 'Rhomboids']);
 shape('multipennate', ['Deltoid', 'Soleus', 'Masseter']);
 shape('bipennate', ['Rectus femoris', 'Dorsal interossei', 'Dorsal interossei of the foot']);
-shape('unipennate', ['Extensor digitorum longus', 'Flexor carpi ulnaris', 'Palmar interossei', 'Plantar interossei', 'Vastus lateralis', 'Vastus medialis']);
-shape('pennate', ['Triceps brachii', 'Gluteus maximus', 'Gastrocnemius (medial head)', 'Gastrocnemius (lateral head)', 'Tibialis anterior',
+shape('unipennate', ['Flexor pollicis longus', 'Extensor hallucis longus', 'Flexor digitorum longus', 'Abductor pollicis longus', 'Extensor digitorum longus', 'Flexor carpi ulnaris', 'Palmar interossei', 'Plantar interossei', 'Vastus lateralis', 'Vastus medialis']);
+shape('pennate', ['Vastus intermedius', 'Tibialis posterior', 'Flexor hallucis longus', 'Flexor digitorum profundus', 'Fibularis brevis', 'Popliteus', 'Triceps brachii', 'Gluteus maximus', 'Gastrocnemius (medial head)', 'Gastrocnemius (lateral head)', 'Tibialis anterior',
   'Fibularis longus', 'Flexor digitorum superficialis', 'Extensor digitorum', 'Extensor carpi ulnaris']);
 
 const KINDS = { bone: ['Bone', '骨'], ligament: ['Ligament', '韌帶'], tendon: ['Tendon', '肌腱'], muscle: ['Skeletal muscle', '骨骼肌'] };
