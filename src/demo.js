@@ -93,55 +93,80 @@ function synthFace(t, shift) {
   return { face: lm, blend };
 }
 
+// The demo figure moonwalks on the spot. The move is worked out in 3D — X forward, Y down, Z toward the
+// figure's left — and projected at an angle, so the camera sees a three-quarter front view.
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
-  const set = (i, p) => (pose[i] = { x: p.x / W, y: p.y / H, visibility: 1 });
   const hands = [];
-  const U = 150;
+  const VIEW = 0.84; // radians between the direction of travel and the image plane's horizontal
+  const [cv, sv] = [Math.cos(VIEW), Math.sin(VIEW)];
+  const ORIGIN = { x: 640, y: 470 }; // where the midpoint of the hips lands
+  const project = (p) => ({ x: ORIGIN.x + p.x * cv + p.z * sv, y: ORIGIN.y + p.y, z: p.z * cv - p.x * sv });
+  const set = (i, p3) => {
+    const p = project(p3);
+    pose[i] = { x: p.x / W, y: p.y / H, z: p.z / W, visibility: 1 };
+    return p;
+  };
 
-  const arm = (side, S, upperAngle, elbowAngle, pron, curl) => {
+  // Two beats per cycle. On each beat one foot lies flat and slides back while the other stands on its
+  // toes with the knee bent; then they swap.
+  const BEAT = 0.85;
+  const beat = t / BEAT;
+  const u = beat - Math.floor(beat);
+  const leftSlides = Math.floor(beat) % 2 === 0;
+  const ease = u * u * (3 - 2 * u);
+  const REACH = 78;
+  const GROUND = 384; // ankle height below the hip with the foot flat
+  const THIGH = 200;
+  const SHANK = 190;
+
+  const leg = (side, slides) => {
+    const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
+    const z = side === 'left' ? 50 : -50;
+    const lift = slides ? 0 : Math.sin(Math.PI * u) ** 0.7; // heel raised on the standing leg
+    const x = slides ? REACH * (1 - 2 * ease) : -REACH * (1 - 2 * ease);
+    const A = { x: x - 22 * lift, y: GROUND - 46 * lift };
+    // Two-bone IK in the sagittal plane, knee pointing forward
+    const d = Math.min(Math.hypot(A.x, A.y), THIGH + SHANK - 1);
+    const a = (THIGH * THIGH - SHANK * SHANK + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(THIGH * THIGH - a * a, 0));
+    const dir = { x: A.x / d, y: A.y / d };
+    const K = { x: dir.x * a + dir.y * h, y: dir.y * a - dir.x * h };
+    set(hip, { x: 0, y: 0, z });
+    set(knee, { x: K.x, y: K.y, z });
+    set(ankle, { x: A.x, y: A.y, z });
+    set(heel, { x: A.x - 16, y: A.y + 24 - 6 * lift, z });
+    set(toe, { x: x + 46, y: GROUND + 30, z: z + 8 * Math.sign(z) });
+  };
+  leg('left', leftSlides);
+  leg('right', !leftSlides);
+
+  // Upper body: a slight forward lean, shoulders rocking with the beat, arms swinging against the legs
+  const swing = Math.cos(Math.PI * beat); // +1 when the left foot is forward
+  const rock = Math.sin(Math.PI * beat);
+  const LEAN = 26;
+  const arm = (side, phase) => {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
-    const ud = rot({ x: 0, y: 1 }, upperAngle);
-    const E = at(S, ud, U);
-    const fd = rot(ud, elbowAngle);
-    const Wr = at(E, fd, U * 0.92);
-    set(s, S);
-    set(e, E);
-    set(w, Wr);
-    hands.push(synthHand(Wr, fd, 48, pron, curl).map((p) => ({ x: p.x / W, y: p.y / H })));
+    const z = side === 'left' ? 95 : -95;
+    const S3 = { x: LEAN, y: -272 - 6 * phase * rock, z };
+    const up = -0.12 - 0.42 * phase * swing; // upper arm angle from straight down, + is forward
+    const fore = up + 0.55 + 0.25 * phase * swing; // forearm keeps a bent elbow
+    const E3 = { x: S3.x + 150 * Math.sin(up), y: S3.y + 150 * Math.cos(up), z: z * 1.12 };
+    const W3 = { x: E3.x + 138 * Math.sin(fore), y: E3.y + 138 * Math.cos(fore), z: z * 1.05 };
+    set(s, S3);
+    const E = set(e, E3);
+    const Wr = set(w, W3);
+    const len = Math.hypot(Wr.x - E.x, Wr.y - E.y) || 1;
+    const fd = { x: (Wr.x - E.x) / len, y: (Wr.y - E.y) / len };
+    hands.push(synthHand(Wr, fd, 46, side === 'left' ? 0.8 : -0.8, 0.45).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
+  arm('left', 1);
+  arm('right', -1);
 
-  // The upper body sways over the hips, so the spine has to bend
-  const sway = Math.sin(t * 0.7);
-  const k = (Math.sin(t * 1.6) + 1) / 2;
-  // The person's left arm is on the right of the unmirrored frame: repeated elbow flexion
-  arm('left', { x: 735 + 40 * sway, y: 195 - 22 * sway }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
-  // Right arm: raised, flipping the palm
-  arm('right', { x: 545 + 40 * sway, y: 195 + 22 * sway }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
-
-  // Head landmarks the trunk uses, hips, and legs: the left leg stands, the right one lifts its knee
-  set(0, { x: 640 + 60 * sway, y: 107 });
-  set(7, { x: 685 + 60 * sway, y: 95 - 8 * sway });
-  set(8, { x: 595 + 60 * sway, y: 95 + 8 * sway });
-  set(23, { x: 690, y: 470 });
-  set(24, { x: 590, y: 470 });
-  const standing = (hip, knee, ankle, heel, toe, x, dir) => {
-    set(knee, { x: x + dir * 4, y: 670 });
-    set(ankle, { x: x + dir * 6, y: 860 });
-    set(heel, { x: x + dir * 4, y: 884 });
-    set(toe, { x: x + dir * 34, y: 918 });
-  };
-  standing(23, 25, 27, 29, 31, 690, 1);
-  const lift = (Math.sin(t * 1.2) + 1) / 2;
-  const hipR = { x: 590, y: 470 };
-  const thighDir = rot({ x: 0, y: 1 }, 0.1 + lift * 0.9);
-  const kneeR = at(hipR, thighDir, 200);
-  const shankDir = rot(thighDir, -lift * 1.5);
-  const ankleR = at(kneeR, shankDir, 190);
-  const footDir = rot(shankDir, 1.2);
-  set(26, kneeR);
-  set(28, ankleR);
-  set(30, at(ankleR, shankDir, 22));
-  set(32, at(at(ankleR, shankDir, 22), footDir, 55));
-  return { pose, hands, ...synthFace(t, 60 * sway) };
+  // Head landmarks the trunk uses
+  const HEAD_X = LEAN + 14;
+  set(0, { x: HEAD_X + 40, y: -362, z: 0 });
+  set(7, { x: HEAD_X, y: -374, z: 58 });
+  set(8, { x: HEAD_X, y: -374, z: -58 });
+  return { pose, hands, ...synthFace(t, (HEAD_X + 12) * cv) };
 }
