@@ -213,6 +213,26 @@ function setPaused(on) {
 }
 btnPause.addEventListener('click', () => setPaused(!paused));
 
+// For bug reports: the landmarks the models gave for the frame on screen, as text. No picture is copied.
+$('btnCopy').addEventListener('click', async () => {
+  const round = (list) => list?.map((p) => [p.x, p.y, p.z, p.visibility ?? 1].map((n) => Math.round((n ?? 0) * 1e4) / 1e4)) ?? null;
+  const frame = {
+    size: [canvas.width, canvas.height],
+    fov: options().fov,
+    pose: round(lastResult.pose),
+    world: round(lastResult.world),
+    hands: lastResult.hands?.map(round) ?? null,
+    face: round(lastResult.face),
+  };
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(frame));
+    setStatus('Frame copied');
+  } catch {
+    setStatus('Could not reach the clipboard');
+  }
+  setTimeout(() => setStatus(''), 1500);
+});
+
 // The anatomy goes on the WebGL canvas; the 2D canvas above it only carries the landmark dots
 function draw(input, now) {
   const opts = options();
