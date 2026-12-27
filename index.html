@@ -5,7 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Naked Mirror — live bone and muscle mirror</title>
   <meta name="description" content="Analyses your pose from the camera in real time and draws the bones and muscles underneath.">
-  <link rel="stylesheet" href="style.css">
+  <!-- __VERSION__ is replaced with the commit hash at deploy time, so each release gets fresh URLs
+       instead of whatever the browser cached. Unreplaced (local dev) it is just a harmless query string. -->
+  <link rel="stylesheet" href="style.css?v=__VERSION__">
+  <script type="importmap">
+  {
+    "imports": {
+      "./src/anatomy.js": "./src/anatomy.js?v=__VERSION__",
+      "./src/demo.js": "./src/demo.js?v=__VERSION__",
+      "./src/draw.js": "./src/draw.js?v=__VERSION__",
+      "./src/face.js": "./src/face.js?v=__VERSION__"
+    }
+  }
+  </script>
 </head>
 <body>
   <main>
@@ -49,6 +61,6 @@
       <span class="legend" title="Muscle colour shows its state"><i class="sw contracted"></i>contracted <i class="sw stretched"></i>stretched</span>
     </footer>
   </main>
-  <script type="module" src="src/main.js"></script>
+  <script type="module" src="src/main.js?v=__VERSION__"></script>
 </body>
 </html>

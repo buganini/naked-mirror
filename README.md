@@ -28,7 +28,9 @@ Open <http://localhost:8731> (camera access requires localhost or HTTPS).
 
 ## Deploy to GitHub Pages
 
-Fully static, no build step. Push to GitHub, then in Settings → Pages choose Deploy from a branch → `main` / `(root)`.
+Fully static, no build step. Pushing to `main` runs `.github/workflows/pages.yml`, which deploys the repository root to GitHub Pages (Settings → Pages → Source: GitHub Actions).
+
+The only thing the workflow changes is replacing `__VERSION__` in `index.html` with the commit hash, so the stylesheet and every script get a new URL per release and a plain reload always picks up the latest code. When adding a module under `src/`, list it in the import map in `index.html` too.
 
 ## Structure
 
