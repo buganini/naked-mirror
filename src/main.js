@@ -20,7 +20,7 @@ let mode = 'idle'; // idle | camera | demo
 let facing = 'user';
 let detectors = null;
 let lastVideoTime = -1;
-let lastResult = { pose: null, hands: [] };
+let lastResult = { pose: null, hands: [], sides: [] };
 
 const setStatus = (msg) => {
   statusEl.textContent = msg;
@@ -115,9 +115,11 @@ function frame(now) {
       lastVideoTime = video.currentTime;
       const pose = detectors.pose.detectForVideo(video, now);
       const hands = detectors.hands.detectForVideo(video, now);
-      lastResult = { pose: pose.landmarks[0] ?? null, hands: hands.landmarks };
+      // The hand model labels handedness as if the image were mirrored; ours is not, so swap
+      const sides = (hands.handedness ?? []).map((h) => (h[0]?.categoryName === 'Left' ? 'right' : 'left'));
+      lastResult = { pose: pose.landmarks[0] ?? null, hands: hands.landmarks, sides };
     }
-    render(ctx, canvas.width, canvas.height, lastResult.pose, lastResult.hands, options());
+    render(ctx, canvas.width, canvas.height, lastResult.pose, lastResult.hands, options(), lastResult.sides);
   } else if (mode === 'demo') {
     const { pose, hands } = demoFrame(now / 1000);
     render(ctx, canvas.width, canvas.height, pose, hands, options());

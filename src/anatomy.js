@@ -158,64 +158,105 @@ function armGeom(arm, st) {
     const H = Math.max(dist(hand[0], hand[9]), 1);
     pr = clamp(dot(sub(hand[5], hand[17]), n2) / (0.7 * H), -1, 1);
   }
-  return { S, E, W, U, ud, fd, nf, n2, nf2, flex, re, pr };
+
+  // Depth cues from the landmarks' z (smaller z = closer to the camera).
+  // flexZ / foreZ: z component of the flexor-side normal of the upper arm / forearm; negative means it faces the camera.
+  const n3 = (v) => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  const u3 = n3([E.x - S.x, E.y - S.y, E.z - S.z]);
+  const f3 = n3([W.x - E.x, W.y - E.y, W.z - E.z]);
+  const d3 = u3[0] * f3[0] + u3[1] * f3[1] + u3[2] * f3[2];
+  const bend = Math.sqrt(Math.max(0, 1 - d3 * d3));
+  if (bend > 0.3) {
+    const mix = (old, v) => (old === undefined ? v : old + (v - old) * 0.3);
+    st.flexZ = mix(st.flexZ, (f3[2] - d3 * u3[2]) / bend);
+    st.foreZ = mix(st.foreZ, -(u3[2] - d3 * f3[2]) / bend);
+  }
+  const flexZ = st.flexZ ?? 0;
+  // The forearm flexors sit on the palm side, so prefer the hand's orientation when we have it
+  const foreZ = hand ? (palmFacesCamera(hand, arm.side) ? -0.7 : 0.7) : (st.foreZ ?? 0);
+  const zUpper = (S.z + E.z) / 2;
+  const zFore = (E.z + W.z) / 2 - 0.03 * U; // on a tie, the forearm goes in front
+  return { S, E, W, U, ud, fd, nf, n2, nf2, flex, re, pr, flexZ, foreZ, zUpper, zFore };
 }
 
-function drawArmBones(ctx, g) {
-  const { S, E, W, U, n2, re, pr } = g;
-  // Ulna, radius
-  drawBone(ctx, sub(E, mul(n2, re * 0.035 * U)), sub(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.7, 1.2);
-  drawBone(ctx, add(E, mul(n2, re * 0.035 * U)), add(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.3, 1.7);
-  // Humerus
-  drawBone(ctx, S, E, 0.07 * U, 1.9, 1.7);
-}
+// A drawable part. Within a body segment, parts are painted in ascending layer order (bone = 0).
+const bonePart = (layer, draw) => ({ layer, muscle: false, draw });
+const musclePart = (layer, draw) => ({ layer, muscle: true, draw });
+// Layer for a muscle lying on one side of the bone; z > 0 means that side faces away from the camera.
+const sideLayer = (z, front, back) => (z > 0.25 ? back : front);
 
-function drawArmMuscles(ctx, g) {
-  const { S, E, W, U, ud, fd, nf, n2, nf2, flex, pr } = g;
+function armParts(g) {
+  const { S, E, W, U, ud, fd, nf, n2, nf2, flex, re, pr, flexZ, foreZ } = g;
   const nb = mul(nf, -1);
   const nb2 = mul(nf2, -1);
 
-  // Triceps brachii (extensor side, fuller when the arm is straight)
-  drawMuscle(ctx, add(S, mul(nb, 0.05 * U)), add(E, mul(nb, 0.03 * U)), 0.085 * U * (1 + 0.25 * (1 - flex)), {
-    c: add(lerp(S, E, 0.45), mul(nb, 0.14 * U)),
-    peak: 0.42, ta: 0.08, tb: 0.2, color: RED_DEEP,
-  });
-  // Forearm extensor group
-  drawMuscle(ctx, add(E, mul(nb2, 0.04 * U)), add(W, mul(nb2, 0.02 * U)), 0.07 * U, {
-    c: add(lerp(E, W, 0.4), mul(nb2, 0.12 * U)),
-    peak: 0.32, ta: 0.03, tb: 0.28, color: RED_DEEP,
-  });
-  // Forearm flexor group
-  drawMuscle(ctx, add(E, mul(nf2, 0.05 * U)), add(W, mul(nf2, 0.02 * U)), 0.08 * U, {
-    c: add(lerp(E, W, 0.4), mul(nf2, 0.13 * U)),
-    peak: 0.32, ta: 0.03, tb: 0.28, color: RED,
-  });
-  // Brachioradialis (crosses the elbow)
-  drawMuscle(ctx, add(lerp(S, E, 0.72), mul(nf, 0.02 * U)), add(lerp(E, W, 0.9), mul(n2, pr * 0.04 * U)), 0.04 * U, {
-    c: add(E, mul(unit(add(nf, nf2)), 0.07 * U)),
-    peak: 0.45, ta: 0.05, tb: 0.35, color: RED_WARM,
-  });
-  // Biceps brachii (bulges as the elbow flexes)
-  drawMuscle(ctx, add(S, mul(nf, 0.03 * U)), add(E, mul(fd, 0.14 * dist(E, W))), 0.075 * U * (1 + 0.45 * flex), {
-    c: add(lerp(S, E, 0.55), mul(nf, (0.11 + 0.05 * flex) * U)),
-    peak: 0.55, ta: 0.14, tb: 0.2, color: RED,
-  });
-  // Deltoid
-  drawMuscle(ctx, sub(S, mul(ud, 0.07 * U)), lerp(S, E, 0.48), 0.13 * U, {
-    peak: 0.3, ta: 0, tb: 0.06, color: RED_WARM,
-  });
+  const upper = [
+    // Humerus
+    bonePart(0, (ctx) => drawBone(ctx, S, E, 0.07 * U, 1.9, 1.7)),
+    // Triceps brachii (extensor side, fuller when the arm is straight)
+    musclePart(sideLayer(-flexZ, 1, -2), (ctx) => drawMuscle(ctx, add(S, mul(nb, 0.05 * U)), add(E, mul(nb, 0.03 * U)), 0.085 * U * (1 + 0.25 * (1 - flex)), {
+      c: add(lerp(S, E, 0.45), mul(nb, 0.14 * U)),
+      peak: 0.42, ta: 0.08, tb: 0.2, color: RED_DEEP,
+    })),
+    // Biceps brachii (bulges as the elbow flexes)
+    musclePart(sideLayer(flexZ, 2, -1), (ctx) => drawMuscle(ctx, add(S, mul(nf, 0.03 * U)), add(E, mul(fd, 0.14 * dist(E, W))), 0.075 * U * (1 + 0.45 * flex), {
+      c: add(lerp(S, E, 0.55), mul(nf, (0.11 + 0.05 * flex) * U)),
+      peak: 0.55, ta: 0.14, tb: 0.2, color: RED,
+    })),
+    // Deltoid
+    musclePart(3, (ctx) => drawMuscle(ctx, sub(S, mul(ud, 0.07 * U)), lerp(S, E, 0.48), 0.13 * U, {
+      peak: 0.3, ta: 0, tb: 0.06, color: RED_WARM,
+    })),
+  ];
+
+  const fore = [
+    // Ulna, radius
+    bonePart(0, (ctx) => {
+      drawBone(ctx, sub(E, mul(n2, re * 0.035 * U)), sub(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.7, 1.2);
+      drawBone(ctx, add(E, mul(n2, re * 0.035 * U)), add(W, mul(n2, pr * 0.045 * U)), 0.04 * U, 1.3, 1.7);
+    }),
+    // Forearm extensor group
+    musclePart(sideLayer(-foreZ, 1, -2), (ctx) => drawMuscle(ctx, add(E, mul(nb2, 0.04 * U)), add(W, mul(nb2, 0.02 * U)), 0.07 * U, {
+      c: add(lerp(E, W, 0.4), mul(nb2, 0.12 * U)),
+      peak: 0.32, ta: 0.03, tb: 0.28, color: RED_DEEP,
+    })),
+    // Forearm flexor group
+    musclePart(sideLayer(foreZ, 2, -1), (ctx) => drawMuscle(ctx, add(E, mul(nf2, 0.05 * U)), add(W, mul(nf2, 0.02 * U)), 0.08 * U, {
+      c: add(lerp(E, W, 0.4), mul(nf2, 0.13 * U)),
+      peak: 0.32, ta: 0.03, tb: 0.28, color: RED,
+    })),
+    // Brachioradialis (crosses the elbow)
+    musclePart(3, (ctx) => drawMuscle(ctx, add(lerp(S, E, 0.72), mul(nf, 0.02 * U)), add(lerp(E, W, 0.9), mul(n2, pr * 0.04 * U)), 0.04 * U, {
+      c: add(E, mul(unit(add(nf, nf2)), 0.07 * U)),
+      peak: 0.45, ta: 0.05, tb: 0.35, color: RED_WARM,
+    })),
+  ];
+
+  return [{ z: g.zUpper, parts: upper }, { z: g.zFore, parts: fore }];
 }
 
 // ---------- Hand ----------
 
 const FINGERS = [5, 9, 13, 17];
 
-function handGeom(h) {
+// Whether the palm (rather than the back of the hand) faces the camera. Needs to know which hand it is:
+// in the unmirrored camera image, a right palm has the index knuckle clockwise of the pinky knuckle.
+function palmFacesCamera(h, side) {
+  const a = sub(h[5], h[0]);
+  const b = sub(h[17], h[0]);
+  const cross = a.x * b.y - a.y * b.x;
+  return side === 'right' ? cross < 0 : cross > 0;
+}
+
+function handGeom(h, side) {
   const H = Math.max(dist(h[0], h[9]), dist(h[5], h[17]) * 1.3, 1);
   // Metacarpal bases: the wrist is a single landmark, so fan the bases out sideways
   const bases = {};
   for (const i of FINGERS) bases[i] = add(lerp(h[0], h[i], 0.32), mul(sub(h[i], h[9]), 0.12));
-  return { h, H, bases };
+  return { h, H, bases, palm: palmFacesCamera(h, side) };
 }
 
 function drawHandBones(ctx, g) {
@@ -240,44 +281,52 @@ function drawHandBones(ctx, g) {
   drawBone(ctx, h[3], h[4], 0.06 * H, 1.2, 1.0);
 }
 
-function drawHandMuscles(ctx, g) {
-  const { h, H, bases } = g;
+function handParts(g) {
+  const { h, H, bases, palm } = g;
   const mid = (a, b) => lerp(a, b, 0.5);
-  const palm = P((h[0].x + h[5].x + h[17].x) / 3, (h[0].y + h[5].y + h[17].y) / 3);
-
-  // Interossei
-  for (const [i, j] of [[5, 9], [9, 13], [13, 17]]) {
-    drawMuscle(ctx, mid(bases[i], bases[j]), lerp(mid(bases[i], bases[j]), mid(h[i], h[j]), 0.92), 0.035 * H, {
-      ta: 0.02, tb: 0.1, color: RED_DEEP,
-    });
-  }
-  // First dorsal interosseous / adductor pollicis (thumb web)
-  drawMuscle(ctx, h[2], h[5], 0.065 * H, {
-    c: lerp(mid(h[2], h[5]), bases[5], 0.6), ta: 0.05, tb: 0.12, color: RED_DEEP,
-  });
-  // Hypothenar eminence
+  const center = P((h[0].x + h[5].x + h[17].x) / 3, (h[0].y + h[5].y + h[17].y) / 3);
   const out = unit(sub(h[17], h[9]));
-  drawMuscle(ctx, lerp(h[0], h[17], 0.08), h[17], 0.085 * H, {
-    c: add(lerp(h[0], h[17], 0.45), mul(out, 0.1 * H)), peak: 0.4, ta: 0.02, tb: 0.15, color: RED,
-  });
-  // Thenar eminence
-  const ta = lerp(h[0], h[1], 0.35);
-  drawMuscle(ctx, ta, h[2], 0.12 * H, {
-    c: lerp(mid(ta, h[2]), palm, 0.3), peak: 0.45, ta: 0.02, tb: 0.12, color: RED_WARM,
-  });
+  const thenarStart = lerp(h[0], h[1], 0.35);
 
-  // Long finger tendons
-  ctx.strokeStyle = 'rgba(233,225,208,0.8)';
-  ctx.lineWidth = Math.max(1, 0.022 * H);
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const chain of [[1, 2, 3, 4], ...FINGERS.map((i) => [i, i + 1, i + 2, i + 3])]) {
-    ctx.beginPath();
-    ctx.moveTo(h[0].x, h[0].y);
-    if (bases[chain[0]]) ctx.lineTo(bases[chain[0]].x, bases[chain[0]].y);
-    for (const i of chain) ctx.lineTo(h[i].x, h[i].y);
-    ctx.stroke();
-  }
+  // Seen from the palm, the thenar/hypothenar pads cover the bones and the interossei hide behind them;
+  // seen from the back, it is the other way around.
+  return [
+    bonePart(0, (ctx) => drawHandBones(ctx, g)),
+    // Interossei
+    musclePart(palm ? -1 : 1, (ctx) => {
+      for (const [i, j] of [[5, 9], [9, 13], [13, 17]]) {
+        drawMuscle(ctx, mid(bases[i], bases[j]), lerp(mid(bases[i], bases[j]), mid(h[i], h[j]), 0.92), 0.035 * H, {
+          ta: 0.02, tb: 0.1, color: RED_DEEP,
+        });
+      }
+    }),
+    // First dorsal interosseous / adductor pollicis (thumb web)
+    musclePart(palm ? 1 : 2, (ctx) => drawMuscle(ctx, h[2], h[5], 0.065 * H, {
+      c: lerp(mid(h[2], h[5]), bases[5], 0.6), ta: 0.05, tb: 0.12, color: RED_DEEP,
+    })),
+    // Hypothenar eminence
+    musclePart(palm ? 2 : -3, (ctx) => drawMuscle(ctx, lerp(h[0], h[17], 0.08), h[17], 0.085 * H, {
+      c: add(lerp(h[0], h[17], 0.45), mul(out, 0.1 * H)), peak: 0.4, ta: 0.02, tb: 0.15, color: RED,
+    })),
+    // Thenar eminence
+    musclePart(palm ? 3 : -2, (ctx) => drawMuscle(ctx, thenarStart, h[2], 0.12 * H, {
+      c: lerp(mid(thenarStart, h[2]), center, 0.3), peak: 0.45, ta: 0.02, tb: 0.12, color: RED_WARM,
+    })),
+    // Long finger tendons
+    musclePart(4, (ctx) => {
+      ctx.strokeStyle = 'rgba(233,225,208,0.8)';
+      ctx.lineWidth = Math.max(1, 0.022 * H);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (const chain of [[1, 2, 3, 4], ...FINGERS.map((i) => [i, i + 1, i + 2, i + 3])]) {
+        ctx.beginPath();
+        ctx.moveTo(h[0].x, h[0].y);
+        if (bases[chain[0]]) ctx.lineTo(bases[chain[0]].x, bases[chain[0]].y);
+        for (const i of chain) ctx.lineTo(h[i].x, h[i].y);
+        ctx.stroke();
+      }
+    }),
+  ];
 }
 
 // ---------- Landmarks (debug) ----------
@@ -325,17 +374,21 @@ export function createRenderer() {
     if (prev && prev.length === pts.length) {
       out = pts.map((p, i) => {
         const a = clamp(0.3 + dist(p, prev[i]) / (0.03 * scale), 0.3, 1);
-        return lerp(prev[i], p, a);
+        const q = lerp(prev[i], p, a);
+        q.z = prev[i].z + (p.z - prev[i].z) * 0.25; // depth is noisier, smooth it harder
+        return q;
       });
     }
     smooth.set(key, out);
     return out;
   }
 
-  return function render(ctx, w, h, pose, handList, opts) {
+  // handSides (optional): 'left' | 'right' per hand, used only for hands not attached to a tracked arm
+  return function render(ctx, w, h, pose, handList, opts, handSides) {
     ctx.clearRect(0, 0, w, h);
     const scale = Math.hypot(w, h);
-    const px = (l) => P(l.x * w, l.y * h);
+    // MediaPipe's z uses roughly the same scale as x; smaller means closer to the camera
+    const px = (l) => ({ x: l.x * w, y: l.y * h, z: (l.z ?? 0) * w });
     const seen = new Set();
 
     // Arms
@@ -376,24 +429,36 @@ export function createRenderer() {
     for (const arm of arms) {
       if (arm.handIndex === undefined) continue;
       arm.hand = hands[arm.handIndex];
-      arm.W = arm.hand[0]; // make the forearm and hand meet at one point
+      // Make the forearm and hand meet at one point (hand z is relative to the wrist, so keep the pose's depth)
+      arm.W = { ...arm.hand[0], z: arm.W.z };
     }
     for (const k of smooth.keys()) if (!seen.has(k)) smooth.delete(k);
 
-    const ag = arms.map((arm) => armGeom(arm, armState[arm.side]));
-    const hg = hands.map(handGeom);
+    // Collect body segments, then paint far to near so nearer segments cover farther ones
+    const segments = [];
+    for (const arm of arms) {
+      arm.g = armGeom(arm, armState[arm.side]);
+      segments.push(...armParts(arm.g));
+    }
+    hands.forEach((hd, hi) => {
+      const arm = arms.find((a) => a.handIndex === hi);
+      const g = handGeom(hd, arm?.side ?? handSides?.[hi] ?? 'right');
+      const rel = hd.reduce((sum, p) => sum + p.z, 0) / hd.length;
+      // A hand with no tracked arm has no absolute depth: draw it on top
+      segments.push({ z: arm ? arm.W.z + rel - 0.06 * arm.g.U : -Infinity, parts: handParts(g) });
+    });
+    segments.sort((a, b) => b.z - a.z);
 
-    if (opts.bones) {
-      ag.forEach((g) => drawArmBones(ctx, g));
-      hg.forEach((g) => drawHandBones(ctx, g));
+    const alpha = opts.muscleAlpha ?? 0.85;
+    for (const seg of segments) {
+      const parts = seg.parts.filter((p) => (p.muscle ? opts.muscles : opts.bones)).sort((a, b) => a.layer - b.layer);
+      for (const part of parts) {
+        ctx.globalAlpha = part.muscle ? alpha : 1;
+        part.draw(ctx);
+      }
     }
-    if (opts.muscles) {
-      ctx.save();
-      ctx.globalAlpha = opts.muscleAlpha ?? 0.85;
-      ag.forEach((g) => drawArmMuscles(ctx, g));
-      hg.forEach((g) => drawHandMuscles(ctx, g));
-      ctx.restore();
-    }
+    ctx.globalAlpha = 1;
+
     if (opts.points) drawPoints(ctx, arms, hands, scale);
   };
 }
