@@ -181,5 +181,10 @@ export function demoFrame(t) {
   set(0, { x: headX, y: 107 + headY }, -0.05);
   set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
   set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
-  return { pose, hands, ...synthFace(t, headX - 640, headY) };
+  // Zoom out: shrink the whole figure about a point a little below the middle of the frame, leaving room
+  // around it for the sideways travel and the pointing arm
+  const ZOOM = 0.78;
+  const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
+  const { face, blend } = synthFace(t, headX - 640, headY);
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
 }
