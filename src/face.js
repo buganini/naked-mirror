@@ -2,7 +2,7 @@
 // 478 landmarks (already in canvas pixels) plus blendshape scores, which drive each muscle's state.
 // "Right"/"left" are the subject's own right and left.
 
-import { P, add, sub, mul, dist, unit, perp, lerp, clamp, centroid, polyPath, drawMuscle, drawSheet, bonePart, musclePart, BONE_FILL, BONE_EDGE } from './draw.js';
+import { P, add, sub, mul, dot, dist, unit, perp, lerp, clamp, centroid, polyPath, drawMuscle, drawSheet, bonePart, musclePart, BONE_FILL, BONE_EDGE } from './draw.js';
 
 // Landmark loops (closed, in drawing order)
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
@@ -50,37 +50,93 @@ export function faceParts(lm, blend, clavicle) {
   const parts = [];
 
   // ----- Bones -----
-  parts.push(bonePart('Cranium', 0, (ctx) => fillPoly(ctx, loop(OVAL), BONE_FILL, BONE_EDGE, lw * 1.5)));
-  // Individual bones of the facial skeleton, drawn over the cranium; their edges read as the sutures
-  parts.push(bonePart('Frontal bone', 0.05, (ctx) => fillPoly(ctx, loop([162, 21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251, 389, 300, 293, 334, 296, 336, 168, 107, 66, 105, 63, 70]), BONE_FILL, BONE_EDGE, lw)));
-  parts.push(bonePart('Maxilla', 0.05, (ctx) => fillPoly(ctx, [
-    add(lm[145], mul(down, 0.09 * F)), lm[6], add(lm[374], mul(down, 0.09 * F)), lerp(lm[291], lm[454], 0.2), lm[13], lerp(lm[61], lm[234], 0.2),
+  // The skull is built from a few anchors (nasion, eyes, nose base, tooth line, jaw) rather than from the
+  // outline of the face, which follows the flesh: the vault rises above the hairline, the cheeks are hollow
+  // under the zygomatic arches, and the jaw is narrower than the face.
+  let across = perp(down);
+  if (dot(across, sub(lm[454], lm[234])) < 0) across = mul(across, -1); // toward the subject's left
+  const up = mul(down, -1);
+  const at = (o, x, y) => add(add(o, mul(across, x * F)), mul(down, y * F));
+  const nasion = lm[168];
+  const dome = lerp(lm[10], nasion, 0.5); // centre of the vault's ellipse
+  const domeR = dist(dome, lm[10]) + 0.2 * F;
+  const arc = (k, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, m) => {
+    const a = ((a0 + ((a1 - a0) * m) / n) * Math.PI) / 180;
+    return add(add(dome, mul(across, Math.cos(a) * 0.55 * F * k)), mul(up, Math.sin(a) * domeR * k));
+  });
+  const eyeC = { left: centroid(loop(LEFT_EYE)), right: centroid(loop(RIGHT_EYE)) };
+  const sgn = { left: 1, right: -1 };
+  const toothLine = lerp(lm[13], lm[14], 0.5);
+  const upperJaw = (s) => at(lm[13], s * 0.25, 0.0);
+  const archOf = (side) => at(eyeC[side], sgn[side] * 0.3, 0.13); // zygomatic arch, where it meets the temporal bone
+
+  parts.push(bonePart('Cranium', 0, (ctx) => fillPoly(ctx, [
+    ...arc(1, -8, 188),
+    archOf('right'), at(eyeC.right, -0.2, 0.26), upperJaw(-1), at(lm[13], 0, 0.02), upperJaw(1), at(eyeC.left, 0.2, 0.26), archOf('left'),
+  ], '#e6dcc4', BONE_EDGE, lw * 1.5)));
+  parts.push(bonePart('Parietal bones', 0.03, (ctx) => fillPoly(ctx, [...arc(1, 35, 145, 10), ...arc(0.9, 145, 35, 10)], '#e9dfc8', BONE_EDGE, lw)));
+  parts.push(bonePart('Frontal bone', 0.05, (ctx) => fillPoly(ctx, [
+    ...arc(0.9, 8, 172),
+    // Supraorbital margins, dipping to the nasion between them
+    at(eyeC.right, -0.2, -0.02), at(eyeC.right, -0.12, -0.13), at(eyeC.right, 0.04, -0.13), at(eyeC.right, 0.13, -0.06),
+    at(nasion, 0, 0.01),
+    at(eyeC.left, -0.13, -0.06), at(eyeC.left, -0.04, -0.13), at(eyeC.left, 0.12, -0.13), at(eyeC.left, 0.2, -0.02),
+  ], BONE_FILL, BONE_EDGE, lw)));
+  parts.push(bonePart('Maxilla', 0.06, (ctx) => fillPoly(ctx, [
+    at(nasion, -0.04, 0.03), at(eyeC.right, 0.12, 0.08), at(eyeC.right, -0.08, 0.14), at(eyeC.right, -0.14, 0.24), upperJaw(-1),
+    at(lm[13], -0.12, 0.03), at(lm[13], 0, 0.04), at(lm[13], 0.12, 0.03),
+    upperJaw(1), at(eyeC.left, 0.14, 0.24), at(eyeC.left, 0.08, 0.14), at(eyeC.left, -0.12, 0.08), at(nasion, 0.04, 0.03),
   ], '#ece2cb', BONE_EDGE, lw)));
   parts.push(bonePart('Nasal bones', 0.15, (ctx) => {
-    const across = perp(down);
-    const low = lerp(lm[168], lm[4], 0.5);
-    return fillPoly(ctx, [add(lm[168], mul(across, 0.025 * F)), sub(lm[168], mul(across, 0.025 * F)), sub(low, mul(across, 0.04 * F)), add(low, mul(across, 0.04 * F))], BONE_FILL, BONE_EDGE, lw);
+    const low = lerp(nasion, lm[2], 0.42);
+    return fillPoly(ctx, [at(nasion, 0.025, 0), at(nasion, -0.025, 0), at(low, -0.045, 0), at(low, 0.045, 0)], BONE_FILL, BONE_EDGE, lw);
   }));
   for (const sd of SIDES) {
-    const cheek = add(lerp(lm[sd.edge], lm[sd.eyeOuter], 0.4), mul(down, 0.07 * F));
+    const s = sgn[sd.label];
+    const e = eyeC[sd.label];
     parts.push(bonePart(`Temporal bone (${sd.label})`, 0.05, (ctx) => fillPoly(ctx, [
-      lm[sd.temple[1]], lm[sd.temple[0]], lm[sd.edge], lerp(lm[sd.edge], lm[sd.jawAngle], 0.4), lerp(lm[sd.edge], lm[sd.eyeOuter], 0.3), lerp(lm[sd.temple[1]], lm[sd.eyeOuter], 0.3),
-    ], '#e6dcc4', BONE_EDGE, lw)));
-    parts.push(bonePart(`Zygomatic bone (${sd.label})`, 0.12, (ctx) => fillPoly(ctx, Array.from({ length: 10 }, (_, i) => {
-      const a = (i / 10) * Math.PI * 2;
-      return add(cheek, P(Math.cos(a) * 0.085 * F, Math.sin(a) * 0.06 * F));
-    }), BONE_FILL, BONE_EDGE, lw)));
+      at(e, s * 0.3, -0.12), at(e, s * 0.36, -0.2), at(e, s * 0.41, -0.08), at(e, s * 0.4, 0.08), at(e, s * 0.36, 0.2), archOf(sd.label), at(e, s * 0.27, 0.05),
+    ], '#e0d5ba', BONE_EDGE, lw)));
+    // Cheekbone: from the outer rim of the orbit down to the maxilla, with the arch running back to the temporal bone
+    parts.push(bonePart(`Zygomatic bone (${sd.label})`, 0.12, (ctx) => fillPoly(ctx, [
+      at(e, s * 0.17, -0.03), at(e, s * 0.22, 0.03), at(e, s * 0.31, 0.09), at(e, s * 0.31, 0.15), at(e, s * 0.22, 0.17), at(e, s * 0.15, 0.25), at(e, s * 0.09, 0.15), at(e, s * 0.13, 0.1),
+    ], BONE_FILL, BONE_EDGE, lw)));
   }
-  parts.push(bonePart('Mandible', 0.1, (ctx) => fillPoly(ctx, [
-    ...loop(MANDIBLE),
-    lerp(lm[132], lm[61], 0.5), lerp(lm[61], lm[172], 0.15), lm[14], lerp(lm[291], lm[397], 0.15), lerp(lm[361], lm[291], 0.5),
-  ], '#e0d5ba', BONE_EDGE, lw * 1.5)));
+  // Mandible: ramus up to the joint in front of the ear, angle, body and chin; narrower than the fleshy jawline
+  const jawC = lerp(lm[13], lm[152], 0.4);
+  const inward = (p, k) => lerp(jawC, p, k);
+  parts.push(bonePart('Mandible', 0.1, (ctx) => {
+    const half = (sd) => {
+      const s = sgn[sd.label];
+      const angle = inward(lm[sd.jawAngle], 0.9);
+      const condyle = at(eyeC[sd.label], s * 0.33, 0.2);
+      return {
+        outer: [condyle, lerp(condyle, angle, 0.5), angle, inward(lm[sd.jawFront], 0.92), lerp(inward(lm[sd.jawFront], 0.92), lm[152], 0.6)],
+        // Inner edge: the lower tooth line, then up the front of the ramus to the coronoid process
+        inner: [at(lm[14], s * 0.1, 0.02), at(lm[14], s * 0.22, -0.01), at(eyeC[sd.label], s * 0.22, 0.24), at(eyeC[sd.label], s * 0.27, 0.2)],
+      };
+    };
+    const [l, r] = SIDES.map(half);
+    return fillPoly(ctx, [...l.outer, lm[152], ...r.outer.reverse(), ...r.inner.reverse(), at(lm[14], 0, 0.025), ...l.inner], '#e0d5ba', BONE_EDGE, lw * 1.5);
+  }));
   for (const sd of SIDES) {
-    parts.push(bonePart(`Orbit (${sd.label})`, 0.2, (ctx) => fillPoly(ctx, scaled(loop(sd.eye), 1.9), DARK, BONE_EDGE, lw)));
+    const s = sgn[sd.label];
+    // Rounded-square socket, larger than the eye and drooping toward the outside
+    parts.push(bonePart(`Orbit (${sd.label})`, 0.2, (ctx) => fillPoly(ctx, Array.from({ length: 20 }, (_, m) => {
+      const a = (m / 20) * Math.PI * 2;
+      const sq = (v) => Math.sign(v) * Math.abs(v) ** 0.7;
+      const x = sq(Math.cos(a)) * 0.135;
+      const y = sq(Math.sin(a)) * 0.115;
+      return at(eyeC[sd.label], s * (x * 0.98 - y * 0.17) + s * 0.01, y * 0.98 + x * 0.17 - 0.005);
+    }), DARK, BONE_EDGE, lw)));
   }
-  parts.push(bonePart('Nasal aperture', 0.2, (ctx) => fillPoly(ctx, [
-    lerp(lm[168], lm[4], 0.55), lm[327], lerp(lm[4], lm[0], 0.35), lm[98],
-  ], DARK, BONE_EDGE, lw)));
+  // Pear-shaped opening with the nasal spine notching its floor
+  parts.push(bonePart('Nasal aperture', 0.2, (ctx) => {
+    const top = lerp(nasion, lm[2], 0.42);
+    const h = dist(top, lm[2]) / F;
+    return fillPoly(ctx, [[0, 0], [0.04, 0.3], [0.085, 0.72], [0.065, 0.97], [0.02, 0.9], [0, 0.8], [-0.02, 0.9], [-0.065, 0.97], [-0.085, 0.72], [-0.04, 0.3]]
+      .map(([x, y]) => at(top, x, y * h)), DARK, BONE_EDGE, lw);
+  }));
   parts.push(bonePart('Teeth', 0.3, (ctx) => {
     const A = lm[78];
     const B = lm[308];

@@ -75,6 +75,7 @@ function synthFace(t, shift) {
   }
   set(1, C.x, C.y + 20);
   set(4, C.x, C.y + 20);
+  set(2, C.x, C.y + 30); // base of the nose
   set(6, C.x, C.y - 14);
   set(168, C.x, C.y - 26);
   set(9, C.x, C.y - 44 - browUp * 4);

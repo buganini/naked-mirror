@@ -4,7 +4,7 @@
 
 const ZH_TW = {
   // Skull and face bones
-  'Cranium': '顱骨', 'Frontal bone': '額骨', 'Temporal bone': '顳骨', 'Zygomatic bone': '顴骨', 'Maxilla': '上頜骨',
+  'Cranium': '顱骨', 'Parietal bones': '頂骨', 'Frontal bone': '額骨', 'Temporal bone': '顳骨', 'Zygomatic bone': '顴骨', 'Maxilla': '上頜骨',
   'Nasal bones': '鼻骨', 'Mandible': '下頜骨', 'Orbit': '眼眶', 'Nasal aperture': '梨狀孔', 'Teeth': '牙齒',
   // Trunk bones
   'Clavicle': '鎖骨', 'Scapula': '肩胛骨', 'Manubrium': '胸骨柄', 'Body of the sternum': '胸骨體', 'Xiphoid process': '劍突',
