@@ -18,7 +18,6 @@ export function trunk(t) {
   const Pc = mid(HL, HR); // between the hip joints
   const T = Math.max(dist(N, Pc), 1);
   const down = unit(sub(Pc, N));
-  const up = mul(down, -1);
   const outOf = { left: unit(sub(SL, SR)), right: unit(sub(SR, SL)) };
   const pw = Math.max(dist(HL, HR), 0.4 * sw); // hip joint spacing
   const hipOut = { left: unit(sub(HL, HR)), right: unit(sub(HR, HL)) };
@@ -26,9 +25,38 @@ export function trunk(t) {
   const H = { left: HL, right: HR };
   // Facing the camera when the subject's left shoulder is on the image's right of the spine
   const front = outOf.left.x * down.y - outOf.left.y * down.x > 0;
-  // Point in trunk coordinates: `along` the spine as a fraction of its length, `across` as a fraction of shoulder width
-  const tp = (side, along, across) => add(add(N, mul(down, along * T)), mul(outOf[side], across * sw));
-  const pelvis = pelvisFrame(HL, HR, up);
+
+  // The spine is a curve, not a rod: it leaves the pelvis at right angles to the hip line and reaches the
+  // neck at right angles to the shoulder line, so tilting or shifting the shoulders over the hips bends it.
+  const squareTo = (line) => {
+    const n = perp(line);
+    return dot(n, down) < 0 ? mul(n, -1) : n;
+  };
+  const dS = squareTo(outOf.left); // "down" as the shoulders see it
+  const dH = squareTo(hipOut.left); // "down" as the pelvis sees it
+  const up = mul(dS, -1);
+  const pelvis = pelvisFrame(HL, HR, mul(dH, -1));
+  const hermite = (p0, m0, p1, m1) => ({
+    at: (u) => {
+      const a = 2 * u ** 3 - 3 * u ** 2 + 1, b = u ** 3 - 2 * u ** 2 + u, c = -2 * u ** 3 + 3 * u ** 2, d = u ** 3 - u ** 2;
+      return P(a * p0.x + b * m0.x + c * p1.x + d * m1.x, a * p0.y + b * m0.y + c * p1.y + d * m1.y);
+    },
+    dir: (u) => {
+      const a = 6 * u ** 2 - 6 * u, b = 3 * u ** 2 - 4 * u + 1, c = -6 * u ** 2 + 6 * u, d = 3 * u ** 2 - 2 * u;
+      return unit(P(a * p0.x + b * m0.x + c * p1.x + d * m1.x, a * p0.y + b * m0.y + c * p1.y + d * m1.y));
+    },
+  });
+  // u = 0 at the base of the neck, 1 between the hip joints; extended in a straight line past either end
+  const back = hermite(N, mul(dS, T), Pc, mul(dH, T));
+  const spine = (u) => (u < 0 ? add(N, mul(dS, u * T)) : u > 1 ? add(Pc, mul(dH, (u - 1) * T)) : back.at(u));
+  const spineDir = (u) => (u < 0 ? dS : u > 1 ? dH : back.dir(u));
+  const leftOf = (u) => {
+    const n = perp(spineDir(u));
+    return dot(n, outOf.left) < 0 ? mul(n, -1) : n;
+  };
+  // Point in trunk coordinates: `along` the spine as a fraction of its length, `across` as a fraction of
+  // shoulder width measured square to the spine at that level — so everything built on it bends with the spine
+  const tp = (side, along, across) => add(spine(along), mul(leftOf(along), (side === 'left' ? 1 : -1) * across * sw));
 
   // States
   st.maxT = Math.max((st.maxT ?? 0) * 0.9995, T / sw);
@@ -40,6 +68,14 @@ export function trunk(t) {
   const armDir = (side) => (t.arms[side] ? unit(sub(t.arms[side].E, t.arms[side].S)) : down);
   const insertion = (side) => (t.arms[side] ? lerp(t.arms[side].S, t.arms[side].E, 0.28) : add(S[side], mul(down, 0.2 * T)));
   const skullBase = t.earL && t.earR ? lerp(mid(t.earL, t.earR), N, 0.25) : add(N, mul(up, 0.42 * sw));
+  // The neck curves from square-to-the-shoulders up to square-to-the-head (the ear line)
+  let headUp = up;
+  if (t.earL && t.earR) {
+    headUp = perp(unit(sub(t.earL, t.earR)));
+    if (dot(headUp, up) < 0) headUp = mul(headUp, -1);
+  }
+  const neckLen = dist(N, skullBase);
+  const neck = hermite(N, mul(up, neckLen), skullBase, mul(headUp, neckLen));
   const ear = { left: t.earL, right: t.earR };
 
   const lw = Math.max(1, sw * 0.008);
@@ -50,40 +86,57 @@ export function trunk(t) {
   const named = (n, side) => `${n} (${side})`;
 
   // ----- Bones -----
-  const spineEnd = pelvis.sacrumTop;
-  const column = (from, to, n, r) => (ctx) => Array.from({ length: n }, (_, i) => drawBlob(ctx, lerp(from, to, (i + 0.5) / n), r));
-  const thoracicEnd = lerp(N, spineEnd, 0.68);
-  bone('Cervical vertebrae', -3, column(skullBase, N, 7, 0.03 * sw));
-  bone('Thoracic vertebrae', -3, column(N, thoracicEnd, 12, 0.036 * sw));
-  bone('Lumbar vertebrae', -3, column(thoracicEnd, spineEnd, 5, 0.048 * sw));
+  // One part per vertebra, each turned to follow the curve
+  const uSacrum = clamp(1 - (0.8 * pw) / T, 0.5, 0.97); // where the spine meets the sacrum
+  const uThoracic = 0.68 * uSacrum;
+  const spineEnd = spine(uSacrum);
+  const vertebra = (p, d, r, hh) => (ctx) => {
+    const n = perp(d);
+    // Body with a transverse process sticking out on each side
+    return drawPlate(ctx, [[-r, -hh], [r, -hh], [r, -0.3 * hh], [1.9 * r, -0.3 * hh], [1.9 * r, 0.3 * hh], [r, 0.3 * hh], [r, hh], [-r, hh], [-r, 0.3 * hh], [-1.9 * r, 0.3 * hh], [-1.9 * r, -0.3 * hh], [-r, -0.3 * hh]]
+      .map(([x, y]) => add(add(p, mul(n, x)), mul(d, y))), undefined, lw);
+  };
+  for (let i = 0; i < 7; i++) {
+    const v = 1 - (i + 0.5) / 7; // C1 sits under the skull
+    bone(`C${i + 1} vertebra`, -3, vertebra(neck.at(v), mul(neck.dir(v), -1), 0.026 * sw, (neckLen / 7) * 0.4));
+  }
+  for (let i = 0; i < 12; i++) {
+    const u = (uThoracic * (i + 0.5)) / 12;
+    bone(`T${i + 1} vertebra`, -3, vertebra(spine(u), spineDir(u), 0.03 * sw, ((uThoracic * T) / 12) * 0.4));
+  }
+  for (let i = 0; i < 5; i++) {
+    const u = uThoracic + ((uSacrum - uThoracic) * (i + 0.5)) / 5;
+    bone(`L${i + 1} vertebra`, -3, vertebra(spine(u), spineDir(u), 0.042 * sw, (((uSacrum - uThoracic) * T) / 5) * 0.4));
+  }
 
-  const sternumTop = tp('left', 0.03, 0);
-  const sternumBot = tp('left', 0.36, 0);
-  const RIB_W = [0.56, 0.7, 0.82, 0.9, 0.96, 1, 1, 0.98, 0.94, 0.88];
+  const RIB_W = [0.56, 0.7, 0.82, 0.9, 0.96, 1, 1, 0.98, 0.94, 0.88, 0.78, 0.66];
+  const bandAlong = (a, b, n = 4) => Array.from({ length: n + 1 }, (_, i) => tp('left', a + ((b - a) * i) / n, 0));
   for (const side of SIDES) {
     const o = outOf[side];
     bone(named('Scapula', side), front ? -2 : -1, (ctx) => drawPlate(ctx, [add(S[side], mul(up, 0.04 * T)), tp(side, 0.08, 0.2), tp(side, 0.38, 0.28), tp(side, 0.2, 0.47)], '#e6dcc4', lw * 1.5));
-    bone(named('Ribs', side), -1, (ctx) => RIB_W.map((k, i) => {
-      // True ribs meet the sternum; the lower ones join the costal arch below it
-      const a = i < 7
-        ? add(lerp(sternumTop, sternumBot, i / 6.5), mul(o, 0.03 * sw))
-        : add(add(sternumBot, mul(o, (i - 6) * 0.07 * sw)), mul(down, (i - 6) * 0.05 * T));
-      const b = add(add(lerp(sternumTop, sternumBot, i / 6.5), mul(o, 0.43 * sw * k)), mul(down, (0.07 + i * 0.022) * T));
-      const c = add(add(a, mul(o, 0.47 * sw * k)), mul(down, -0.01 * T));
-      const pts = Array.from({ length: 9 }, (_, j) => {
+    RIB_W.forEach((k, i) => {
+      // Ribs 1-7 meet the sternum, 8-10 join the costal arch below it, 11-12 float free
+      const level = 0.03 + 0.33 * (i / 6.5);
+      const b = [level + 0.07 + i * 0.022, 0.43 * k];
+      const a = i < 7 ? [level, 0.03] : i < 10 ? [0.36 + (i - 6) * 0.05, (i - 6) * 0.07] : [b[0] - 0.04, b[1] * 0.5];
+      const c = [a[0] - 0.01, i < 10 ? a[1] + 0.47 * k : b[1] * 0.85];
+      bone(named(`Rib ${i + 1}`, side), -1, (ctx) => drawBand(ctx, Array.from({ length: 9 }, (_, j) => {
         const u = j / 8;
-        return P((1 - u) ** 2 * a.x + 2 * (1 - u) * u * c.x + u * u * b.x, (1 - u) ** 2 * a.y + 2 * (1 - u) * u * c.y + u * u * b.y);
-      });
-      return drawBand(ctx, pts, 0.022 * sw);
-    }));
+        const q = (m) => (1 - u) ** 2 * a[m] + 2 * (1 - u) * u * c[m] + u * u * b[m];
+        return tp(side, q(0), q(1));
+      }), 0.022 * sw));
+    });
     bone(named('Clavicle', side), 0.5, (ctx) => drawBand(ctx, [tp(side, 0.03, 0.04), tp(side, 0.0, 0.25), add(S[side], mul(up, 0.05 * T))], 0.03 * sw));
     bone(named('Hip bone', side), 0, (ctx) => drawPlate(ctx, pelvis.hipBone(side), undefined, lw * 1.5));
   }
-  bone('Sternum', 0, (ctx) => drawBand(ctx, [sternumTop, sternumBot], 0.06 * sw));
-  bone('Sacrum', -0.5, (ctx) => drawPlate(ctx, [add(spineEnd, mul(hipOut.left, 0.2 * pw)), add(spineEnd, mul(hipOut.right, 0.2 * pw)), add(Pc, mul(up, 0.05 * pw))], '#e6dcc4', lw * 1.5));
+  bone('Manubrium', 0, (ctx) => drawBand(ctx, bandAlong(0.03, 0.095, 2), 0.075 * sw));
+  bone('Body of the sternum', 0, (ctx) => drawBand(ctx, bandAlong(0.11, 0.31), 0.058 * sw));
+  bone('Xiphoid process', 0, (ctx) => drawBand(ctx, bandAlong(0.325, 0.365, 2), 0.028 * sw));
+  bone('Sacrum', -0.5, (ctx) => drawPlate(ctx, [add(pelvis.sacrumTop, mul(hipOut.left, 0.2 * pw)), add(pelvis.sacrumTop, mul(hipOut.right, 0.2 * pw)), add(Pc, mul(pelvis.up, 0.12 * pw))], '#e6dcc4', lw * 1.5));
+  bone('Coccyx', -0.5, (ctx) => drawPlate(ctx, [add(add(Pc, mul(pelvis.up, 0.1 * pw)), mul(hipOut.left, 0.035 * pw)), add(add(Pc, mul(pelvis.up, 0.1 * pw)), mul(hipOut.right, 0.035 * pw)), add(Pc, mul(pelvis.up, -0.04 * pw))], '#e6dcc4', lw));
 
   // ----- Ligaments -----
-  ligament(front ? 'Anterior longitudinal ligament' : 'Supraspinous ligament', -2.5, (ctx) => drawLigament(ctx, [skullBase, N, thoracicEnd, spineEnd], 0.014 * sw));
+  ligament(front ? 'Anterior longitudinal ligament' : 'Supraspinous ligament', -2.5, (ctx) => drawLigament(ctx, [...[1, 0.66, 0.33].map((v) => neck.at(v)), ...Array.from({ length: 9 }, (_, i) => spine((uSacrum * i) / 8))], 0.014 * sw));
   for (const side of SIDES) {
     ligament(named('Acromioclavicular ligament', side), 0.6, (ctx) => drawLigament(ctx, [add(S[side], mul(up, 0.05 * T)), add(add(S[side], mul(up, 0.03 * T)), mul(outOf[side], 0.05 * sw))], 0.014 * sw));
     ligament(named('Glenohumeral ligaments', side), 0.6, (ctx) => drawLigament(ctx, [add(S[side], mul(outOf[side], -0.05 * sw)), add(S[side], mul(armDir(side), 0.05 * sw))], 0.02 * sw));
@@ -120,7 +173,9 @@ export function trunk(t) {
         c: add(mid(skullBase, S[side]), mul(up, 0.02 * T)), peak: 0.6, ta: 0.02, tb: 0.05, s: clamp(raised, -1, 1), shade: 0.9,
       }));
     } else {
-      muscle(named('Erector spinae', side), 0.5, (ctx) => drawMuscle(ctx, add(spineEnd, mul(outOf[side], 0.06 * sw)), tp(side, 0.04, 0.05), 0.045 * sw, {
+      muscle(named('Erector spinae', side), 0.5, (ctx) => drawMuscle(ctx, tp(side, uSacrum, 0.06), tp(side, 0.04, 0.05), 0.045 * sw, {
+        // Control point chosen so the belly passes through the spine's midpoint and follows its bend
+        c: sub(mul(tp(side, uSacrum / 2, 0.055), 2), mid(tp(side, uSacrum, 0.06), tp(side, 0.04, 0.05))),
         ta: 0.03, tb: 0.05, s: -flexion, shade: 0.88,
       }));
       muscle(named('Infraspinatus', side), 1.5, (ctx) => drawMuscle(ctx, tp(side, 0.24, 0.22), add(S[side], mul(down, 0.03 * T)), 0.05 * sw, {
@@ -264,11 +319,14 @@ export function leg(l) {
   B(shank, 'Tibia', 0, (ctx) => drawBone(ctx, tibK, tibA, 0.052 * U, 2.0, 1.5));
   B(shank, 'Patella', front ? 0.6 : -0.6, (ctx) => drawBlob(ctx, add(K, mul(td, -0.015 * U)), 0.036 * U));
   // The cruciates cross inside the joint; the collaterals run down either side
-  L(shank, 'Anterior cruciate ligament', 0.2, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.03 * U)), mul(tl, 0.018 * U)), add(add(K, mul(sd, 0.03 * U)), mul(tm, 0.012 * U))], 0.012 * U));
-  L(shank, 'Posterior cruciate ligament', 0.2, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.03 * U)), mul(tm, 0.018 * U)), add(add(K, mul(sd, 0.03 * U)), mul(tl, 0.012 * U))], 0.012 * U));
-  L(shank, 'Medial collateral ligament', 0.7, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.045 * U)), mul(tm, 0.055 * U)), add(add(K, mul(sd, 0.07 * U)), mul(sm, 0.045 * U))], 0.014 * U));
-  L(shank, 'Lateral collateral ligament', 0.7, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.045 * U)), mul(tl, 0.055 * U)), add(add(K, mul(sd, 0.05 * U)), mul(sl, 0.055 * U))], 0.011 * U));
-  if (front) L(shank, 'Patellar ligament', 0.8, (ctx) => drawLigament(ctx, [add(K, mul(td, 0.015 * U)), add(K, mul(sd, 0.075 * U))], 0.02 * U));
+  // Lengths along each bone as actually seen, so the knee ligaments shrink with a foreshortened leg
+  const at = Math.min(U, dist(H, K));
+  const as = Math.min(U, dist(K, A));
+  L(shank, 'Anterior cruciate ligament', 0.2, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.03 * at)), mul(tl, 0.018 * U)), add(add(K, mul(sd, 0.03 * as)), mul(tm, 0.012 * U))], 0.012 * U));
+  L(shank, 'Posterior cruciate ligament', 0.2, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.03 * at)), mul(tm, 0.018 * U)), add(add(K, mul(sd, 0.03 * as)), mul(tl, 0.012 * U))], 0.012 * U));
+  L(shank, 'Medial collateral ligament', 0.7, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.045 * at)), mul(tm, 0.055 * U)), add(add(K, mul(sd, 0.07 * as)), mul(sm, 0.045 * U))], 0.014 * U));
+  L(shank, 'Lateral collateral ligament', 0.7, (ctx) => drawLigament(ctx, [add(add(K, mul(td, -0.045 * at)), mul(tl, 0.055 * U)), add(add(K, mul(sd, 0.05 * as)), mul(sl, 0.055 * U))], 0.011 * U));
+  if (front) L(shank, 'Patellar ligament', 0.8, (ctx) => drawLigament(ctx, [add(K, mul(td, 0.015 * at)), add(K, mul(sd, 0.075 * as))], 0.02 * U));
 
   const calf = (head, n, hw, shade) => sp(add(add(K, mul(n, 0.03 * U)), mul(td, -0.03 * U)), A, hw, {
     c: add(lerp(K, A, 0.25), mul(n, 0.1 * U)), peak: 0.33, ta: 0.02, tb: 0.42, s: clamp(plantar + kflex * 0.3, -1, 1), shade,
@@ -296,9 +354,25 @@ export function leg(l) {
   const along = (u, k = 0) => add(lerp(heel, toe, u), mul(fn, k * fw));
   B(foot, 'Calcaneus', 0, (ctx) => drawBone(ctx, heel, along(0.3), 0.5 * fw, 1.5, 1.2));
   B(foot, 'Talus', 0, (ctx) => drawBlob(ctx, lerp(A, along(0.32), 0.55), 0.3 * fw));
-  B(foot, 'Tarsal bones', 0, (ctx) => [-0.9, -0.3, 0.3, 0.9].map((k) => drawBlob(ctx, along(0.44, k * 0.55), 0.2 * fw)));
-  B(foot, 'Metatarsals', 0, (ctx) => [-2, -1, 0, 1, 2].map((k) => drawBone(ctx, along(0.5, k * 0.28), along(0.8 - Math.abs(k + 2) * 0.012, k * 0.42), (k === -2 ? 0.26 : 0.18) * fw, 1.3, 1.4)));
-  B(foot, 'Phalanges of the toes', 0, (ctx) => [-2, -1, 0, 1, 2].map((k) => drawBone(ctx, along(0.82 - Math.abs(k + 2) * 0.012, k * 0.43), along(1 - (k + 2) * 0.03, k * 0.47), (k === -2 ? 0.22 : 0.14) * fw, 1.3, 1.1)));
+  B(foot, 'Navicular', 0, (ctx) => drawBlob(ctx, along(0.37, -0.4), 0.22 * fw));
+  [['Medial cuneiform', -0.9], ['Intermediate cuneiform', -0.3], ['Lateral cuneiform', 0.3], ['Cuboid', 0.9]]
+    .forEach(([name, k]) => B(foot, name, 0, (ctx) => drawBlob(ctx, along(0.44, k * 0.55), 0.2 * fw)));
+  const TOES = ['big toe', 'second toe', 'third toe', 'fourth toe', 'little toe'];
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
+  TOES.forEach((toeName, j) => {
+    const k = j - 2; // -2 is the big-toe side
+    const w = j === 0 ? 1.5 : 1;
+    B(foot, `Metatarsal ${ROMAN[j]}`, 0, (ctx) => drawBone(ctx, along(0.5, k * 0.28), along(0.8 - j * 0.012, k * 0.42), 0.18 * w * fw, 1.3, 1.4));
+    // The big toe has two phalanges, the others three
+    const names = j === 0 ? ['Proximal', 'Distal'] : ['Proximal', 'Middle', 'Distal'];
+    const from = [0.82 - j * 0.012, k * 0.43];
+    const to = [1 - j * 0.03, k * 0.47];
+    names.forEach((n, m) => {
+      const at = (f) => along(from[0] + (to[0] - from[0]) * f, from[1] + (to[1] - from[1]) * f);
+      const [f0, f1] = j === 0 ? [[0, 0.55], [0.6, 1]][m] : [[0, 0.45], [0.5, 0.75], [0.8, 1]][m];
+      B(foot, `${n} phalanx (${toeName})`, 0, (ctx) => drawBone(ctx, at(f0), at(f1), 0.14 * w * fw, 1.25, 1.1));
+    });
+  });
   L(foot, 'Deltoid ligament', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sm, 0.03 * U)), along(0.36, -0.7)], 0.3 * fw));
   L(foot, 'Lateral ankle ligaments', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sl, 0.04 * U)), along(0.3, 0.7)], 0.22 * fw));
   // Top of the foot (k < 0 is the big-toe side)

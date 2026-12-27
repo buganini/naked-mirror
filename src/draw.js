@@ -86,7 +86,8 @@ export function drawBlob(ctx, p, r) {
 }
 
 // Curved bone (rib, clavicle…): a polyline stroked as a band of width w
-export function drawBand(ctx, pts, w, fill = BONE_FILL, edge = BONE_EDGE) {
+// hitHalf: half-width of the returned outline, for parts too thin to point at comfortably
+export function drawBand(ctx, pts, w, fill = BONE_FILL, edge = BONE_EDGE, hitHalf = w * 0.65) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   for (const [extra, color] of [[Math.max(1.5, w * 0.3), edge], [0, fill]]) {
@@ -96,15 +97,21 @@ export function drawBand(ctx, pts, w, fill = BONE_FILL, edge = BONE_EDGE) {
     pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
     ctx.stroke();
   }
+  return bandPath(pts, hitHalf);
+}
+
+// Outline of a polyline thickened by `half` to each side
+export function bandPath(pts, half) {
   const side = (sign) => pts.map((p, i) => {
     const n = perp(unit(sub(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)])));
-    return add(p, mul(n, sign * w * 0.65));
+    return add(p, mul(n, sign * half));
   });
   return polyPath([...side(1), ...side(-1).reverse()]);
 }
 
 // Ligament: a pale band along a polyline
-export const drawLigament = (ctx, pts, w) => drawBand(ctx, pts, Math.max(1.5, w), '#cfe6ee', '#4f7482');
+// The outline is kept at least 5px to each side so thin ligaments can still be hovered and clicked
+export const drawLigament = (ctx, pts, w) => drawBand(ctx, pts, Math.max(1.5, w), '#cfe6ee', '#4f7482', Math.max(5, w * 0.8));
 
 // Flat bone drawn as a filled polygon
 export function drawPlate(ctx, pts, fill = BONE_FILL, lineWidth = 1.5) {
@@ -163,6 +170,9 @@ export function drawMuscle(ctx, a, b, hw, o = {}) {
   }
   const edge = (sign) => samples.map(({ p, n, f }) => add(p, mul(n, f * sign)));
   const belly = polyPath([...edge(1), ...edge(-1).reverse()]);
+  // Tendons long enough to point at get their own outline, so they can be hovered and named separately
+  const tendonPath = (t0, t1) => bandPath(Array.from({ length: 7 }, (_, i) => q(t0 + ((t1 - t0) * i) / 6)), Math.max(4, hw * 0.25));
+  belly.tendons = [ta >= 0.12 && tendonPath(0, ta), tb >= 0.12 && tendonPath(1 - tb, 1)].filter(Boolean);
 
   const m = samples[Math.round(peak * N)];
   const g0 = add(m.p, mul(m.n, hw));

@@ -33,7 +33,7 @@ const LEFT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 38
 const LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
 
-function synthFace(t) {
+function synthFace(t, shift) {
   const wave = (speed, phase) => Math.max(0, Math.sin(t * speed + phase));
   const smile = wave(1.1, 0);
   const jaw = wave(0.8, 2) * 0.8;
@@ -41,7 +41,7 @@ function synthFace(t) {
   const blink = Math.sin(t * 2.3) > 0.93 ? 1 : 0;
 
   const C = { x: 640, y: 270 };
-  const HEAD = { x: 640, y: 95, k: 0.58 }; // where the head goes on the figure, and its scale
+  const HEAD = { x: 640 + shift, y: 95, k: 0.58 }; // where the head goes on the figure, and its scale
   const a = 78;
   const b = 100;
   const lm = Array.from({ length: 478 }, () => ({ x: 0, y: 0 }));
@@ -107,16 +107,18 @@ export function demoFrame(t) {
     hands.push(synthHand(Wr, fd, 48, pron, curl).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
 
+  // The upper body sways over the hips, so the spine has to bend
+  const sway = Math.sin(t * 0.7);
   const k = (Math.sin(t * 1.6) + 1) / 2;
   // The person's left arm is on the right of the unmirrored frame: repeated elbow flexion
-  arm('left', { x: 735, y: 195 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
+  arm('left', { x: 735 + 40 * sway, y: 195 - 22 * sway }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
   // Right arm: raised, flipping the palm
-  arm('right', { x: 545, y: 195 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
+  arm('right', { x: 545 + 40 * sway, y: 195 + 22 * sway }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
 
   // Head landmarks the trunk uses, hips, and legs: the left leg stands, the right one lifts its knee
-  set(0, { x: 640, y: 107 });
-  set(7, { x: 685, y: 95 });
-  set(8, { x: 595, y: 95 });
+  set(0, { x: 640 + 60 * sway, y: 107 });
+  set(7, { x: 685 + 60 * sway, y: 95 - 8 * sway });
+  set(8, { x: 595 + 60 * sway, y: 95 + 8 * sway });
   set(23, { x: 690, y: 470 });
   set(24, { x: 590, y: 470 });
   const standing = (hip, knee, ankle, heel, toe, x, dir) => {
@@ -137,5 +139,5 @@ export function demoFrame(t) {
   set(28, ankleR);
   set(30, at(ankleR, shankDir, 22));
   set(32, at(at(ankleR, shankDir, 22), footDir, 55));
-  return { pose, hands, ...synthFace(t) };
+  return { pose, hands, ...synthFace(t, 60 * sway) };
 }

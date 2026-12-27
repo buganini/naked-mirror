@@ -50,7 +50,27 @@ export function faceParts(lm, blend, clavicle) {
   const parts = [];
 
   // ----- Bones -----
-  parts.push(bonePart('Skull', 0, (ctx) => fillPoly(ctx, loop(OVAL), BONE_FILL, BONE_EDGE, lw * 1.5)));
+  parts.push(bonePart('Cranium', 0, (ctx) => fillPoly(ctx, loop(OVAL), BONE_FILL, BONE_EDGE, lw * 1.5)));
+  // Individual bones of the facial skeleton, drawn over the cranium; their edges read as the sutures
+  parts.push(bonePart('Frontal bone', 0.05, (ctx) => fillPoly(ctx, loop([162, 21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251, 389, 300, 293, 334, 296, 336, 168, 107, 66, 105, 63, 70]), BONE_FILL, BONE_EDGE, lw)));
+  parts.push(bonePart('Maxilla', 0.05, (ctx) => fillPoly(ctx, [
+    add(lm[145], mul(down, 0.09 * F)), lm[6], add(lm[374], mul(down, 0.09 * F)), lerp(lm[291], lm[454], 0.2), lm[13], lerp(lm[61], lm[234], 0.2),
+  ], '#ece2cb', BONE_EDGE, lw)));
+  parts.push(bonePart('Nasal bones', 0.15, (ctx) => {
+    const across = perp(down);
+    const low = lerp(lm[168], lm[4], 0.5);
+    return fillPoly(ctx, [add(lm[168], mul(across, 0.025 * F)), sub(lm[168], mul(across, 0.025 * F)), sub(low, mul(across, 0.04 * F)), add(low, mul(across, 0.04 * F))], BONE_FILL, BONE_EDGE, lw);
+  }));
+  for (const sd of SIDES) {
+    const cheek = add(lerp(lm[sd.edge], lm[sd.eyeOuter], 0.4), mul(down, 0.07 * F));
+    parts.push(bonePart(`Temporal bone (${sd.label})`, 0.05, (ctx) => fillPoly(ctx, [
+      lm[sd.temple[1]], lm[sd.temple[0]], lm[sd.edge], lerp(lm[sd.edge], lm[sd.jawAngle], 0.4), lerp(lm[sd.edge], lm[sd.eyeOuter], 0.3), lerp(lm[sd.temple[1]], lm[sd.eyeOuter], 0.3),
+    ], '#e6dcc4', BONE_EDGE, lw)));
+    parts.push(bonePart(`Zygomatic bone (${sd.label})`, 0.12, (ctx) => fillPoly(ctx, Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2;
+      return add(cheek, P(Math.cos(a) * 0.085 * F, Math.sin(a) * 0.06 * F));
+    }), BONE_FILL, BONE_EDGE, lw)));
+  }
   parts.push(bonePart('Mandible', 0.1, (ctx) => fillPoly(ctx, [
     ...loop(MANDIBLE),
     lerp(lm[132], lm[61], 0.5), lerp(lm[61], lm[172], 0.15), lm[14], lerp(lm[291], lm[397], 0.15), lerp(lm[361], lm[291], 0.5),

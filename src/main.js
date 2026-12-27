@@ -1,5 +1,6 @@
 import { createRenderer } from './anatomy.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
+import { LANGUAGES, detectLanguage, withSecondary } from './i18n.js';
 
 const MP_VERSION = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -182,6 +183,19 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// ---------- Secondary language ----------
+// Names are always shown in English; a second language can be appended in brackets. It starts from the
+// browser's language and the choice is remembered.
+
+const langSelect = $('optLang');
+for (const [code, { name }] of Object.entries(LANGUAGES)) langSelect.add(new Option(name, code));
+const savedLang = localStorage.getItem('secondaryLanguage');
+langSelect.value = savedLang !== null && (savedLang === '' || LANGUAGES[savedLang]) ? savedLang : detectLanguage();
+langSelect.addEventListener('change', () => {
+  localStorage.setItem('secondaryLanguage', langSelect.value);
+  showSelection();
+});
+
 // ---------- Hover and selection ----------
 
 function pickAt(e) {
@@ -193,7 +207,7 @@ function pickAt(e) {
 }
 
 function showSelection() {
-  selectionEl.textContent = selected ? selected.label : '';
+  selectionEl.textContent = selected ? withSecondary(selected.label, langSelect.value) : '';
   selectionEl.hidden = !selected;
 }
 
@@ -202,7 +216,7 @@ stage.addEventListener('pointermove', (e) => {
   tooltip.hidden = !hovered;
   stage.style.cursor = hovered ? 'pointer' : '';
   if (hovered) {
-    tooltip.textContent = hovered.label;
+    tooltip.textContent = withSecondary(hovered.label, langSelect.value);
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY}px`;
   }

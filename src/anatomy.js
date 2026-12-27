@@ -1,7 +1,7 @@
 // Draws bones and muscles from MediaPipe's normalized landmarks (33 pose points, 21 hand points,
 // 478 face points). All math is done in canvas pixels.
 
-import { P, add, sub, mul, dot, dist, unit, perp, lerp, clamp, drawBone, drawBlob, drawMuscle, drawSheet, drawLigament, bonePart, musclePart, ligamentPart } from './draw.js';
+import { P, add, sub, mul, dot, dist, unit, perp, lerp, clamp, drawBone, drawBlob, drawMuscle, drawSheet, drawLigament, bandPath, bonePart, musclePart, ligamentPart } from './draw.js';
 import { faceParts, drawFacePoints } from './face.js';
 import { trunk, pelvisFrame, leg } from './body.js';
 
@@ -68,6 +68,9 @@ const sideLayer = (z, front, back) => (z > 0.25 ? back : front);
 
 function armParts(g) {
   const { S, E, W, U, ud, fd, nf, n2, nf2, flex, re, pr, grip, flexZ, foreZ } = g;
+  // Lengths along each bone as actually seen, so joint ligaments shrink with a foreshortened limb
+  const au = Math.min(U, dist(S, E));
+  const af = Math.min(U, dist(E, W));
   const nb = mul(nf, -1);
   const nb2 = mul(nf2, -1);
   // Muscle states from joint angles: shortened → +, lengthened → −
@@ -117,10 +120,10 @@ function armParts(g) {
     musclePart('Pronator teres', sideLayer(foreZ, 2.1, -0.8), (ctx) => drawMuscle(ctx, add(E, mul(nf2, 0.05 * U)), add(lerp(E, W, 0.45), mul(n2, pr * 0.03 * U)), 0.026 * U, {
       ta: 0.03, tb: 0.08, s: clamp((1 - pr * re) * 1.2 - 0.6, -1, 1), shade: 1.1,
     })),
-    ligamentPart('Ulnar collateral ligament', 0.5, (ctx) => drawLigament(ctx, [add(add(E, mul(ud, -0.04 * U)), mul(n2, -re * 0.045 * U)), add(add(E, mul(fd, 0.05 * U)), mul(n2, -re * 0.04 * U))], 0.014 * U)),
-    ligamentPart('Radial collateral ligament', 0.5, (ctx) => drawLigament(ctx, [add(add(E, mul(ud, -0.04 * U)), mul(n2, re * 0.045 * U)), add(add(E, mul(fd, 0.04 * U)), mul(n2, re * 0.045 * U))], 0.014 * U)),
+    ligamentPart('Ulnar collateral ligament', 0.5, (ctx) => drawLigament(ctx, [add(add(E, mul(ud, -0.04 * au)), mul(n2, -re * 0.045 * U)), add(add(E, mul(fd, 0.05 * af)), mul(n2, -re * 0.04 * U))], 0.014 * U)),
+    ligamentPart('Radial collateral ligament', 0.5, (ctx) => drawLigament(ctx, [add(add(E, mul(ud, -0.04 * au)), mul(n2, re * 0.045 * U)), add(add(E, mul(fd, 0.04 * af)), mul(n2, re * 0.045 * U))], 0.014 * U)),
     // Holds the head of the radius against the ulna
-    ligamentPart('Annular ligament', 0.6, (ctx) => drawLigament(ctx, [add(add(E, mul(fd, 0.05 * U)), mul(n2, re * 0.008 * U)), add(add(E, mul(fd, 0.05 * U)), mul(n2, re * 0.062 * U))], 0.018 * U)),
+    ligamentPart('Annular ligament', 0.6, (ctx) => drawLigament(ctx, [add(add(E, mul(fd, 0.05 * af)), mul(n2, re * 0.008 * U)), add(add(E, mul(fd, 0.05 * af)), mul(n2, re * 0.062 * U))], 0.018 * U)),
     ligamentPart('Interosseous membrane', -0.2, (ctx) => drawLigament(ctx, [lerp(E, W, 0.25), lerp(E, W, 0.85)], 0.02 * U)),
     // Crosses the elbow
     musclePart('Brachioradialis', 3, (ctx) => drawMuscle(ctx, add(lerp(S, E, 0.72), mul(nf, 0.02 * U)), add(lerp(E, W, 0.9), mul(n2, pr * 0.04 * U)), 0.04 * U, {
@@ -175,12 +178,14 @@ function handParts(g) {
   const thumbGap = Math.acos(clamp(dot(unit(sub(h[4], h[2])), unit(sub(h[8], h[5]))), -1, 1));
   const sAdductor = clamp((0.55 - thumbGap) * 2.2, -1, 1); // thumb pulled in against the index finger
 
+  const carpal = (i, t) => add(add(h[0], mul(sub(bases[i], h[0]), t)), mul(sub(bases[i], bases[9]), (1 - t) * 0.7));
   const bones = [
-    // Two rows of four
-    bonePart('Carpal bones', 0, (ctx) => FINGERS.flatMap((i) => [0.3, 0.8].map((t) => {
-      const p = add(add(h[0], mul(sub(bases[i], h[0]), t)), mul(sub(bases[i], bases[9]), (1 - t) * 0.7));
-      return drawBlob(ctx, p, 0.055 * H);
-    }))),
+    // Eight carpals in two rows, thumb side first. The trapezium sits at the base of the thumb,
+    // and the hamate spans the ring and little finger rays.
+    ...[['Scaphoid', 5, 0.3], ['Lunate', 9, 0.3], ['Triquetrum', 13, 0.3], ['Pisiform', 17, 0.3], ['Trapezoid', 5, 0.8], ['Capitate', 9, 0.8]]
+      .map(([name, i, t]) => bonePart(name, 0, (ctx) => drawBlob(ctx, carpal(i, t), 0.055 * H))),
+    bonePart('Hamate', 0, (ctx) => [13, 17].map((i) => drawBlob(ctx, carpal(i, 0.8), 0.055 * H))),
+    bonePart('Trapezium', 0, (ctx) => drawBlob(ctx, lerp(h[0], h[1], 0.8), 0.055 * H)),
     bonePart('Metacarpal I (thumb)', 0, (ctx) => drawBone(ctx, h[1], h[2], 0.08 * H, 1.4, 1.35)),
     bonePart('Proximal phalanx (thumb)', 0, (ctx) => drawBone(ctx, h[2], h[3], 0.075 * H, 1.3, 1.25)),
     bonePart('Distal phalanx (thumb)', 0, (ctx) => drawBone(ctx, h[3], h[4], 0.06 * H, 1.2, 1.0)),
@@ -204,6 +209,7 @@ function handParts(g) {
   let tn = perp(thumbDir); // away from the palm
   if (dot(tn, sub(center, h[1])) > 0) tn = mul(tn, -1);
   const toThumb = unit(sub(h[5], h[17]));
+  const mid2 = (a, b) => lerp(a, b, 0.5);
   const carpus = lerp(h[0], bases[5], 0.4);
 
   // Palm-side muscles are listed with their layer as seen from the palm. Seen from the back of the hand
@@ -214,14 +220,20 @@ function handParts(g) {
   return [
     ...bones,
     ligamentPart('Collateral ligaments of the fingers', 0.4, (ctx) => [2, 3, ...FINGERS.flatMap((i) => [i, i + 1, i + 2])].flatMap((j) => {
-      const d = unit(sub(h[j + 1], h[j - 1 < 0 ? 0 : j - 1]));
-      const n = perp(d);
-      return [-1, 1].map((k) => drawLigament(ctx, [add(sub(h[j], mul(d, 0.03 * H)), mul(n, k * 0.036 * H)), add(add(h[j], mul(d, 0.03 * H)), mul(n, k * 0.036 * H))], 0.012 * H));
+      // From the head of one bone to the base of the next, so each follows the bones as they foreshorten
+      const prev = j % 4 === 1 ? 0 : j - 1;
+      const from = lerp(h[j], h[prev], prev === 0 ? 0.05 : 0.14);
+      const to = lerp(h[j], h[j + 1], 0.14);
+      const n = perp(unit(sub(h[j + 1], h[prev])));
+      return [-1, 1].map((k) => drawLigament(ctx, [add(from, mul(n, k * 0.036 * H)), add(to, mul(n, k * 0.036 * H))], 0.012 * H));
     })),
     // Bands holding the long tendons down at the wrist
     ligamentPart(palm ? 'Flexor retinaculum' : 'Extensor retinaculum', 4.5, (ctx) => {
-      const c = lerp(h[0], h[9], 0.1);
-      return drawLigament(ctx, [sub(c, mul(toThumb, 0.3 * H)), add(c, mul(toThumb, 0.3 * H))], 0.09 * H);
+      // Drawn point to point between the carpals on the thumb side and the little-finger side, so it
+      // narrows with the wrist when the hand is seen edge-on instead of keeping a fixed length
+      const a = lerp(h[0], h[1], 0.75);
+      const b = lerp(h[0], h[17], 0.3);
+      return drawLigament(ctx, [a, lerp(mid2(a, b), h[9], 0.06), b], 0.1 * dist(h[0], h[9]));
     }),
 
     musclePart('Dorsal interossei', palm ? -1 : 1, (ctx) => [
@@ -255,8 +267,8 @@ function handParts(g) {
     palmSide('Abductor digiti minimi', 3.2, sp(add(lerp(h[0], h[17], 0.08), mul(out, 0.03 * H)), add(h[17], mul(out, 0.04 * H)), 0.04 * H, {
       c: add(lerp(h[0], h[17], 0.45), mul(out, 0.1 * H)), peak: 0.4, ta: 0.02, tb: 0.15, s: sAbductPinky, shade: 1.08,
     })),
-    // Too thin to pick, so no outline is returned
-    musclePart(palm ? 'Flexor tendons' : 'Extensor tendons', 4, (ctx) => {
+    musclePart(palm ? 'Flexor tendons of the fingers' : 'Extensor tendons of the fingers', 4, (ctx) => {
+      const paths = [];
       ctx.strokeStyle = 'rgba(233,225,208,0.8)';
       ctx.lineWidth = Math.max(1, 0.022 * H);
       ctx.lineCap = 'round';
@@ -267,8 +279,9 @@ function handParts(g) {
         if (bases[chain[0]]) ctx.lineTo(bases[chain[0]].x, bases[chain[0]].y);
         for (const i of chain) ctx.lineTo(h[i].x, h[i].y);
         ctx.stroke();
+        paths.push(bandPath([h[0], ...(bases[chain[0]] ? [bases[chain[0]]] : []), ...chain.map((i) => h[i])], Math.max(4, 0.02 * H)));
       }
-      return null;
+      return paths;
     }),
   ];
 }
@@ -466,8 +479,10 @@ export function createRenderer() {
         }
         if (want.legs && hipsOk) {
           const outL = unit(sub(HL, HR));
-          let up = shouldersOk ? unit(sub(lerp(SL, SR, 0.5), lerp(HL, HR, 0.5))) : perp(outL);
-          if (!shouldersOk && up.y > 0) up = mul(up, -1);
+          // The pelvis's own "up": square to the hip line, on the side the shoulders are (or screen-up without them)
+          let up = perp(outL);
+          const toward = shouldersOk ? sub(lerp(SL, SR, 0.5), lerp(HL, HR, 0.5)) : { x: 0, y: -1 };
+          if (dot(up, toward) < 0) up = mul(up, -1);
           const pelvis = pelvisFrame(HL, HR, up);
           const front = outL.x * -up.y - outL.y * -up.x > 0;
           for (const [side, H, k, a, heel, toe] of [['left', HL, 25, 27, 29, 31], ['right', HR, 26, 28, 30, 32]]) {
@@ -508,11 +523,15 @@ export function createRenderer() {
         const out = part.draw(ctx);
         const paths = (Array.isArray(out) ? out : [out]).filter(Boolean);
         if (!paths.length) continue;
-        painted.push({
-          id: seg.side ? `${seg.side}/${part.name}` : part.name,
-          label: seg.side ? `${part.name} · ${seg.side}` : part.name,
-          paths,
+        const entry = (name, ps) => painted.push({
+          id: seg.side ? `${seg.side}/${name}` : name,
+          label: seg.side ? `${name} · ${seg.side}` : name,
+          paths: ps,
         });
+        // A muscle's tendons are listed before its belly, so the belly wins where the two overlap
+        const tendons = paths.flatMap((path) => path.tendons ?? []);
+        if (tendons.length) entry(part.name.replace(/( \(|$)/, ' tendon$1'), tendons);
+        entry(part.name, paths);
       }
     }
     ctx.globalAlpha = 1;

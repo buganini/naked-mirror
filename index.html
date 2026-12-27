@@ -15,7 +15,8 @@
       "./src/body.js": "./src/body.js?v=__VERSION__",
       "./src/demo.js": "./src/demo.js?v=__VERSION__",
       "./src/draw.js": "./src/draw.js?v=__VERSION__",
-      "./src/face.js": "./src/face.js?v=__VERSION__"
+      "./src/face.js": "./src/face.js?v=__VERSION__",
+      "./src/i18n.js": "./src/i18n.js?v=__VERSION__"
     }
   }
   </script>
@@ -59,6 +60,7 @@
           <label><input type="checkbox" id="optPoints"> Landmarks</label>
         </div>
       </details>
+      <label title="Shown in brackets after each English name">2nd language <select id="optLang"><option value="">Off</option></select></label>
       <button id="btnAlpha" title="Cycle muscle opacity (shortcut: M)">Muscle 85%</button>
       <label class="slider"><input type="range" id="optAlpha" min="10" max="100" value="85" aria-label="Muscle opacity"></label>
       <span id="selection" class="selection" hidden></span>
