@@ -113,20 +113,26 @@ export function demoFrame(t) {
   const inBar = (b % 4) / 4;
   const pointing = bar === 3 ? Math.sin(Math.PI * inBar) ** 0.5 : 0; // 0 → 1 → 0 over the fourth bar
 
-  const hipX = 640 + 26 * sway;
-  const hipY = 470 + 10 * bounce;
-  const chestX = 640 - 12 * sway; // shoulders counter the hips
-  const shoulderY = 195 + 10 * bounce;
-  const tilt = 12 * sway;
+  // A step-touch: the whole body travels to one side over a beat, then the free foot closes in to tap.
+  // The hips lead, the chest follows a little later and the head later still, so the body ripples
+  // instead of sliding as one block.
+  const late = (d) => Math.sin(Math.PI * (b - d));
+  const travel = 46;
+  const hipX = 640 + travel * sway + 16 * sway;
+  const hipY = 470 + 14 * bounce;
+  const chestX = 640 + travel * late(0.18) - 8 * sway; // shoulders trail and counter the hips
+  const shoulderY = 195 + 12 * bounce;
+  const tilt = 14 * late(0.1);
 
   // Legs: the weighted leg is nearly straight, the free one bends its knee inward and lifts the heel
   const leg = (side) => {
     const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
     const dir = side === 'left' ? 1 : -1;
     const free = Math.max(0, -dir * sway); // 1 when the weight is on the other foot
-    const footX = 640 + dir * 62;
-    const H = { x: hipX + dir * 50, y: hipY - dir * 5 * sway };
-    const A = { x: footX - dir * 6 * free, y: 860 - 30 * free };
+    // The standing foot stays under the body; the free one is drawn in beside it and comes off the floor
+    const footX = 640 + travel * sway + dir * (58 - 30 * free);
+    const H = { x: hipX + dir * 50, y: hipY - dir * 7 * sway };
+    const A = { x: footX - dir * 4 * free, y: 860 - 34 * free };
     const K = { x: (H.x + A.x) / 2 + dir * 6 - dir * 30 * free, y: (H.y + A.y) / 2 + 6 - 8 * free };
     set(hip, H);
     set(knee, K, -0.05 * free - 0.02 * bounce);
@@ -134,7 +140,7 @@ export function demoFrame(t) {
     // Seen from the front the foot points at the camera: the heel sits just under the ankle and the toes
     // land lower and a little outward
     set(heel, { x: A.x - dir * 3, y: A.y + 22 }, 0.03 * free);
-    set(toe, { x: footX + dir * 20, y: 940 }, -0.06);
+    set(toe, { x: footX + dir * 20, y: 940 - 14 * free }, -0.06);
   };
   leg('left');
   leg('right');
@@ -170,8 +176,8 @@ export function demoFrame(t) {
   arm('right');
 
   // Head: follows the chest and nods with the bounce
-  const headX = chestX - 10 * sway;
-  const headY = 8 * bounce;
+  const headX = 640 + travel * late(0.3) - 6 * sway;
+  const headY = 10 * bounce;
   set(0, { x: headX, y: 107 + headY }, -0.05);
   set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
   set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
