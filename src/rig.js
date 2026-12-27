@@ -151,7 +151,16 @@ export function createRig(meta) {
 
   // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
   // where the picture gives nothing to go by), angles, centre, scale }
-  function solve({ pose, hands, face, blend, mask }, w, h, t) {
+  function solve({ pose, hands, face, blend, mask, focal }, w, h, t) {
+    // The camera: a pinhole on the picture's axis, `lensLength` pixels in front of the plane the hips are
+    // in (z = 0), where one scene unit is one pixel. A point nearer the camera (z > 0) is seen further from
+    // the picture's middle than it is, so a pixel and a depth together give a scene point (`lens`), and a
+    // scene point gives back its pixel (`pixel`). An infinite length is a camera with no perspective.
+    const lensLength = focal ?? 1e9;
+    const lens = (p, z = p[2]) => [w / 2 + ((p[0] - w / 2) * (lensLength - z)) / lensLength, h / 2 + ((p[1] - h / 2) * (lensLength - z)) / lensLength, z];
+    const pixel = (q) => [w / 2 + ((q[0] - w / 2) * lensLength) / (lensLength - q[2]), h / 2 + ((q[1] - h / 2) * lensLength) / (lensLength - q[2])];
+    // the same pixel at another depth
+    const atDepth = (q, z) => lens(pixel(q), z);
     const diag = Math.hypot(w, h);
     const seen = (i) => (pose[i].visibility ?? 1) > 0.5;
     const smooth = (id, raw) => raw.map((value, k) => {
@@ -217,12 +226,16 @@ export function createRig(meta) {
     const trueTorso = atlasTorso * k * state.lengths.torso;
     const back = hipsSeen && shoulders0[2] * facing < -0.12 * w;
     const lean = !hipsSeen || seenTorso >= trueTorso ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * facing * (back ? -1 : 1);
-    const shoulders = add(hips, [flat[0], flat[1], lean]);
+    const shoulders = lens(shoulders0, lean);
     // Landmarks above the hips keep their own depth differences but ride on the leaning trunk
     const lift = shoulders[2] - shoulders0[2];
-    const U = (i) => add(P(i), [0, 0, lift]);
-    const SL = add(SL0, [0, 0, lift]);
-    const SR = add(SR0, [0, 0, lift]);
+    const U = (i) => {
+      const p = P(i);
+      return lens(p, p[2] + lift);
+    };
+    const Q = (i) => lens(P(i)); // a landmark below the hips, at its own depth
+    const SL = lens(SL0, SL0[2] + lift);
+    const SR = lens(SR0, SR0[2] + lift);
     const spineUp = unit(sub(shoulders, hips));
     // The pelvis tips less than the chest does: the lower back takes up the difference
     const tip = Math.acos(clamp(spineUp[1], -1, 1));
@@ -262,17 +275,18 @@ export function createRig(meta) {
         const way = sub(to, from);
         if (len(way) > 1e-6) return { end: add(from, mul(unit(way), atlasLength * scale)), along: scale };
       }
-      let flatTo = [to[0] - from[0], to[1] - from[1], 0];
-      let seenLength = len(flatTo);
-      // A bone cannot be far longer than the skeleton allows: a landmark that would stretch it further is
-      // wrong, and is pulled back along its own direction. The allowance is wide, because an arm held
-      // toward the camera really does look much bigger than the body's scale says.
-      const longest = atlasLength * scale * 2.8;
-      if (seenLength > longest) {
-        flatTo = mul(flatTo, longest / seenLength);
-        seenLength = longest;
-      }
-      const ratio = clamp(seenLength / (atlasLength * scale), 0.8, 1.6);
+      // The end of the bone is somewhere on the line of sight through its landmark's pixel. That line is
+      // R(z) = base + z·slope, and the bone reaches from `from` to wherever on it is one bone-length away.
+      const at = pixel(to);
+      const base = [at[0], at[1], 0];
+      const slope = [-(at[0] - w / 2) / lensLength, -(at[1] - h / 2) / lensLength, 1];
+      const gap = sub(base, from);
+      const a = dot(slope, slope);
+      const b = 2 * dot(slope, gap);
+      const nearestZ = -b / (2 * a);
+      // the shortest the bone could be and still reach that line of sight
+      const least = len(add(gap, mul(slope, nearestZ)));
+      const ratio = clamp(least / (atlasLength * scale), 0.8, 1.6);
       state.lengths[name] = Math.max(ratio, (state.lengths[name] ?? 1) * 0.9995);
       const trueLength = atlasLength * scale * state.lengths[name];
       // Toward the camera or away: the landmarks' own depth decides, but it has to disagree clearly with
@@ -281,9 +295,20 @@ export function createRig(meta) {
       const was = state.toward[name] ?? (dz >= 0 ? 1 : -1);
       const toward = dz * was < -0.12 * trueLength ? -was : was;
       state.toward[name] = toward;
-      const depth = seenLength >= trueLength ? 0 : Math.sqrt(trueLength * trueLength - seenLength * seenLength) * toward;
-      let end = add(from, [flatTo[0], flatTo[1], depth]);
-      if (fix) end = fix(end);
+      const reachable = trueLength * trueLength - least * least;
+      let end;
+      if (reachable > 0) {
+        // two places on the line are a bone-length away: the nearer to the camera, or the further
+        end = add(base, mul(slope, nearestZ + (toward * Math.sqrt(reachable)) / Math.sqrt(a)));
+      } else {
+        // The picture shows the bone longer than it is: it stretches to the line of sight — but not far
+        // beyond what a skeleton allows (an arm held at the camera does look much bigger), past which
+        // the landmark is wrong and the bone only points its way
+        end = add(base, mul(slope, nearestZ));
+        const longest = atlasLength * scale * 2.8;
+        if (least > longest) end = add(from, mul(sub(end, from), longest / least));
+      }
+      if (fix) end = atDepth(end, fix(end)[2]);
       return { end, along: len(sub(end, from)) / atlasLength };
     };
     // scale: pixels per millimetre across the segment (the hand and fingers have their own, since a hand
@@ -395,10 +420,10 @@ export function createRig(meta) {
         if (hasWrist) {
           const hand = handOf[side]?.hand;
           // Knuckle points: from the hand model when it has this hand, else the pose model's rougher ones
-          const H = (i) => smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, W0[2] - (hand[i].z ?? 0) * w]);
+          const H = (i) => lens(smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, W0[2] - (hand[i].z ?? 0) * w]));
           const rough = !hand && seen(idx('index')) && seen(idx('pinky'));
           const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
-          const wristTarget = [W0[0], W0[1], E[2] + (W0[2] - E0[2])];
+          const wristTarget = atDepth(W0, E[2] + (W0[2] - E0[2]));
           if (hand || rough) {
             const index = hand ? H(5) : U(idx('index'));
             const pinky = hand ? H(17) : U(idx('pinky'));
@@ -471,18 +496,18 @@ export function createRig(meta) {
       // Leg
       if (hipsSeen && seen(idx('knee'))) {
         const Hp = L ? HL : HR;
-        const K0 = P(idx('knee'));
+        const K0 = Q(idx('knee'));
         const hasAnkle = seen(idx('ankle'));
-        const A0 = hasAnkle ? P(idx('ankle')) : null;
+        const A0 = hasAnkle ? Q(idx('ankle')) : null;
         // The knee bends backward, so the shank points away from the front of the thigh
         const thighRef = hasAnkle ? across(mul(sub(A0, K0), -1), sub(K0, Hp), pelvisForward) : pelvisForward;
         const K = limb(`${side} thigh`, j.hip, j.knee, atlasForward, Hp, K0, thighRef);
         if (hasAnkle) {
           const hasFoot = seen(idx('heel')) && seen(idx('toe'));
-          const heel0 = hasFoot ? P(idx('heel')) : null;
-          const toe0 = hasFoot ? P(idx('toe')) : null;
+          const heel0 = hasFoot ? Q(idx('heel')) : null;
+          const toe0 = hasFoot ? Q(idx('toe')) : null;
           const shankRef = hasFoot ? across(sub(toe0, heel0), sub(A0, K0), thighRef) : thighRef;
-          const A = limb(`${side} shank`, j.knee, j.ankle, atlasForward, K, [A0[0], A0[1], K[2] + (A0[2] - K0[2])], shankRef);
+          const A = limb(`${side} shank`, j.knee, j.ankle, atlasForward, K, atDepth(A0, K[2] + (A0[2] - K0[2])), shankRef);
           if (hasFoot) {
             const shift = sub(A, A0);
             const heel = add(heel0, shift);
@@ -521,7 +546,7 @@ export function createRig(meta) {
       const ears = mid(earL, earR);
       const scale = clamp(len(sub(earL, earR)) / len(sub(J.head.earLeft, J.head.earRight)), 0.75 * k, 3 * k);
       // The tip of the nose sits ahead of and a little below the ear canals
-      head = { atlasFrame: frame([0, -0.96, -0.28], atlasLeft), atlasAt: mid(J.head.earLeft, J.head.earRight), sceneFrame: frame(sub(U(POSE.nose), ears), sub(earL, earR)), at: ears, along: scale, acrossScale: scale };
+      head = { atlasFrame: frame([0, -0.96, -0.28], atlasLeft), atlasAt: mid(J.head.earLeft, J.head.earRight), sceneFrame: frame(sub(U(POSE.nose), ears), sub(earL, earR)), at: pixel(ears), along: scale, acrossScale: scale };
     }
     if (head) {
       // Depth: wherever the head turns or tips, the base of the skull stays on top of the neck. The head is
@@ -537,6 +562,14 @@ export function createRig(meta) {
       matrix = segmentMatrix(frame([0, 0, 1], atlasLeft), head.atlasAt, frame(up, lateral), at, head.along, head.acrossScale);
       const ahead = (J.spine.neckBase[1] - J.head.base[1]) * k * chestForward[2];
       matrix[14] += neckTop[2] + ahead - apply(matrix, J.head.base)[2];
+      // So far the head has been laid out as the picture shows it, pixel for pixel. Seen through the
+      // lens, something at its depth is really smaller (or bigger) than it looks by a fixed ratio, so the
+      // whole head is scaled by that ratio about the point on the camera's axis at its own depth, which
+      // leaves it looking the same from the camera.
+      const flatMatrix = matrix;
+      const headDepth = apply(matrix, head.atlasAt)[2];
+      const shrink = (lensLength - headDepth) / lensLength;
+      matrix = multiply([shrink, 0, 0, 0, 0, shrink, 0, 0, 0, 0, shrink, 0, (w / 2) * (1 - shrink), (h / 2) * (1 - shrink), headDepth * (1 - shrink), 1], matrix);
       // …and the skull stays on the end of the neck: no further from the chest than the neck is long, no
       // nearer than it can fold, and not swung out past where the neck can lean
       const neckLength = len(sub(J.head.base, J.spine.neckBase)) * k;
@@ -559,7 +592,7 @@ export function createRig(meta) {
         // scene offset from the bridge of the nose → millimetres in the atlas
         const local = (p) => {
           const d = sub(p, head.face.nasion);
-          return add(J.head.nasion, [0, 1, 2].map((c) => (matrix[c * 4] * d[0] + matrix[c * 4 + 1] * d[1] + matrix[c * 4 + 2] * d[2]) / scale2));
+          return add(J.head.nasion, [0, 1, 2].map((c) => (flatMatrix[c * 4] * d[0] + flatMatrix[c * 4 + 1] * d[1] + flatMatrix[c * 4 + 2] * d[2]) / scale2));
         };
         const chin = local(mid(head.face.chin, mid(head.face.chinRight, head.face.chinLeft)));
         const midline = local(head.face.noseBase)[0];
@@ -585,7 +618,7 @@ export function createRig(meta) {
       slide[12] += side; // the atlas's +X is the subject's left
       slide[13] -= forward; // −Y is forward
       put('jaw', multiply(matrix, slide));
-      out.faceField = head.face ? faceField(head, matrix, slide, open, blend) : null;
+      out.faceField = head.face ? faceField(head, flatMatrix, slide, open, blend) : null;
       out.angles.jaw = open;
       out.angles.jawSide = side / 12;
       out.angles.jawForward = forward / 10;
