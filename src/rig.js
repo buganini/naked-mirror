@@ -745,15 +745,15 @@ export function createRig(meta) {
       // That is right for the one depth it was worked out at. But a head is deep: its sides are further
       // from the camera than its face, and the picture it was sized from already showed them smaller for
       // it, so drawn through the lens they would be made smaller twice. The head is therefore sized
-      // once more, about the bridge of the nose, until it is drawn as wide and as long as the picture has it.
-      if (head.face && lensLength < 1e8 && [234, 454, 168, 152].every((i) => face[i])) {
+      // once more, about the bridge of the nose, until it is drawn as wide as the picture has it.
+      if (head.face && lensLength < 1e8 && face[234] && face[454]) {
         const inPicture = (i) => [face[i].x * w, (1 - face[i].y) * h];
         const drawn = (p) => pixel(apply(matrix, p));
         const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
         // (the same allowances for flesh over the bone as where the head was first sized)
         const wide = span(inPicture(234), inPicture(454)) / 1.04 / span(drawn(J.head.earLeft), drawn(J.head.earRight));
-        const long = span(inPicture(168), inPicture(152)) / 1.08 / span(drawn(J.head.nasion), drawn(J.head.chin));
-        const grow = clamp(Math.max(wide, long), 0.85, 1.3);
+        // (by its width alone: its length down to the chin changes whenever the mouth opens)
+        const grow = clamp(wide, 0.85, 1.3);
         const about = apply(matrix, J.head.nasion);
         matrix = multiply([grow, 0, 0, 0, 0, grow, 0, 0, 0, 0, grow, 0, about[0] * (1 - grow), about[1] * (1 - grow), about[2] * (1 - grow), 1], matrix);
       }
