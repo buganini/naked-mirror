@@ -116,3 +116,53 @@ export function withSecondary(label, lang) {
   const other = LANGUAGES[lang]?.translate(label);
   return other ? `${label} (${other})` : label;
 }
+
+// ---------- Part types ----------
+// Every muscle drawn here is skeletal (striated, voluntary) muscle; there is no smooth or cardiac muscle
+// in this model. What differs is how the fibres are arranged, which is what the second word describes.
+
+const SHAPES = {
+  circular: ['circular (sphincter)', '環狀肌(括約肌)'],
+  convergent: ['convergent (fan-shaped)', '扇形肌(匯聚型)'],
+  fusiform: ['fusiform (spindle)', '梭形肌'],
+  strap: ['parallel (strap)', '帶狀肌(平行型)'],
+  sheet: ['flat sheet', '扁肌(片狀)'],
+  quadrate: ['quadrate', '方肌'],
+  pennate: ['pennate', '羽狀肌'],
+  unipennate: ['unipennate', '半羽狀肌'],
+  bipennate: ['bipennate', '羽狀肌(雙羽)'],
+  multipennate: ['multipennate', '多羽狀肌'],
+};
+
+const SHAPE_OF = {};
+const shape = (key, names) => names.forEach((n) => (SHAPE_OF[n] = key));
+shape('circular', ['Orbicularis oculi', 'Orbicularis oris']);
+shape('convergent', ['Pectoralis major', 'Latissimus dorsi', 'Temporalis', 'Trapezius', 'Trapezius (upper fibres)', 'Gluteus medius',
+  'Infraspinatus', 'Serratus anterior', 'Anconeus', 'Adductors', 'Adductor pollicis', 'Adductor hallucis']);
+shape('fusiform', ['Biceps brachii', 'Brachialis', 'Brachioradialis', 'Pronator teres', 'Flexor carpi radialis', 'Palmaris longus',
+  'Extensor carpi radialis', 'Biceps femoris', 'Semitendinosus & semimembranosus', 'Tensor fasciae latae', 'Lumbricals', 'Lumbricals of the foot',
+  'Abductor pollicis brevis', 'Flexor pollicis brevis', 'Abductor digiti minimi', 'Flexor digiti minimi brevis', 'Abductor hallucis',
+  'Abductor digiti minimi of the foot', 'Flexor hallucis brevis', 'Flexor digiti minimi brevis of the foot', 'Flexor digitorum brevis',
+  'Extensor digitorum brevis', 'Extensor hallucis brevis']);
+shape('strap', ['Sartorius', 'Rectus abdominis', 'Sternocleidomastoid', 'Erector spinae', 'Zygomaticus major', 'Zygomaticus minor', 'Risorius',
+  'Levator labii superioris', 'Levator labii superioris alaeque nasi', 'Levator anguli oris', 'Depressor septi nasi', 'Corrugator supercilii',
+  'Depressor supercilii', 'Procerus', 'Mentalis']);
+shape('sheet', ['External oblique', 'Platysma', 'Frontalis', 'Buccinator', 'Nasalis', 'Depressor anguli oris', 'Depressor labii inferioris']);
+shape('quadrate', ['Quadratus plantae', 'Opponens pollicis', 'Opponens digiti minimi']);
+shape('multipennate', ['Deltoid', 'Soleus', 'Masseter']);
+shape('bipennate', ['Rectus femoris', 'Dorsal interossei', 'Dorsal interossei of the foot']);
+shape('unipennate', ['Extensor digitorum longus', 'Flexor carpi ulnaris', 'Palmar interossei', 'Plantar interossei', 'Vastus lateralis', 'Vastus medialis']);
+shape('pennate', ['Triceps brachii', 'Gluteus maximus', 'Gastrocnemius (medial head)', 'Gastrocnemius (lateral head)', 'Tibialis anterior',
+  'Fibularis longus', 'Flexor digitorum superficialis', 'Extensor digitorum', 'Extensor carpi ulnaris']);
+
+const KINDS = { bone: ['Bone', '骨'], ligament: ['Ligament', '韌帶'], tendon: ['Tendon', '肌腱'], muscle: ['Skeletal muscle', '骨骼肌'] };
+
+// One line describing what a part is, e.g. "Skeletal muscle · fusiform (spindle)", with the secondary language after it
+export function partType(part, lang) {
+  const kind = KINDS[part.kind];
+  if (!kind) return '';
+  const sh = part.kind === 'muscle' ? SHAPES[SHAPE_OF[part.name.replace(/ \((left|right)\)$/, '')]] : null;
+  const en = sh ? `${kind[0]} · ${sh[0]}` : kind[0];
+  if (lang !== 'zh-TW') return en;
+  return `${en} (${sh ? `${kind[1]} · ${sh[1]}` : kind[1]})`;
+}

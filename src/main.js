@@ -1,6 +1,6 @@
 import { createRenderer } from './anatomy.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
-import { LANGUAGES, detectLanguage, withSecondary } from './i18n.js';
+import { LANGUAGES, detectLanguage, withSecondary, partType } from './i18n.js';
 
 const MP_VERSION = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -217,6 +217,9 @@ stage.addEventListener('pointermove', (e) => {
   stage.style.cursor = hovered ? 'pointer' : '';
   if (hovered) {
     tooltip.textContent = withSecondary(hovered.label, langSelect.value);
+    const type = document.createElement('small');
+    type.textContent = partType(hovered, langSelect.value);
+    tooltip.append(type);
     tooltip.style.left = `${e.clientX}px`;
     tooltip.style.top = `${e.clientY}px`;
   }

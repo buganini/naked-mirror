@@ -18,7 +18,7 @@ Camera frames and detection results never leave the page. All processing runs in
 - **Front and back views** — the trunk and legs show their front or back muscles depending on whether you face the camera.
 - **Muscle state colouring** — a muscle shifts toward red as it contracts and toward blue as it is stretched. Limb and trunk states come from joint angles; face states come from the face model's blendshape scores.
 - **Depth ordering** — segments are painted far to near using the landmarks' depth, and muscles go in front of or behind the bone depending on which side faces the camera.
-- **Hover and select** — hover a bone, muscle, tendon or ligament to see its name; click it to keep it outlined (click again or click empty space to clear). Long tendons are named separately from their muscle belly.
+- **Hover and select** — hover a bone, muscle, tendon or ligament to see its name; click it to keep it outlined (click again or click empty space to clear). Long tendons are named separately from their muscle belly. The tooltip's second line says what the part is — bone, ligament, tendon, or skeletal muscle with its fibre arrangement (fusiform, pennate, convergent, circular/sphincter, …).
 - **Secondary language** — names are in English, with a second language in brackets after them, for example `Biceps brachii · left (左肱二頭肌)`. It is picked from the browser's language and can be changed or turned off. Traditional Chinese (zh-TW) is the only one so far.
 - **Layers** — toggle video, bones, muscles, ligaments and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
 - Switch between front and rear cameras. The page opens on a synthetic demo animation, so it can be explored without a camera.

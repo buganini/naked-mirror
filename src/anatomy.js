@@ -330,7 +330,7 @@ export function createRenderer() {
   const armState = { left: {}, right: {} };
   const legState = { left: {}, right: {} };
   const trunkState = {};
-  let painted = []; // parts painted last frame, in paint order: { id, label, paths }
+  let painted = []; // parts painted last frame, in paint order: { id, label, name, kind, paths }
   let lastCtx = null;
 
   // One Euro filter per coordinate: a low-pass whose cutoff rises with speed, so it damps jitter
@@ -523,9 +523,11 @@ export function createRenderer() {
         const out = part.draw(ctx);
         const paths = (Array.isArray(out) ? out : [out]).filter(Boolean);
         if (!paths.length) continue;
-        const entry = (name, ps) => painted.push({
+        const entry = (name, ps, kind = / tendons?\b/.test(name) ? 'tendon' : part.muscle ? 'muscle' : part.ligament ? 'ligament' : 'bone') => painted.push({
           id: seg.side ? `${seg.side}/${name}` : name,
           label: seg.side ? `${name} · ${seg.side}` : name,
+          name,
+          kind,
           paths: ps,
         });
         // A muscle's tendons are listed before its belly, so the belly wins where the two overlap
@@ -566,7 +568,7 @@ export function createRenderer() {
     if (!lastCtx) return null;
     for (let i = painted.length - 1; i >= 0; i--) {
       if (painted[i].paths.some((path) => lastCtx.isPointInPath(path, x, y, 'evenodd'))) {
-        return { id: painted[i].id, label: painted[i].label };
+        return { id: painted[i].id, label: painted[i].label, name: painted[i].name, kind: painted[i].kind };
       }
     }
     return null;
