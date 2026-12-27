@@ -157,6 +157,7 @@ export function createRig(meta) {
     // the picture's middle than it is, so a pixel and a depth together give a scene point (`lens`), and a
     // scene point gives back its pixel (`pixel`). An infinite length is a camera with no perspective.
     const lensLength = focal ?? 1e9;
+    const out0 = {};
     const lens = (p, z = p[2]) => [w / 2 + ((p[0] - w / 2) * (lensLength - z)) / lensLength, h / 2 + ((p[1] - h / 2) * (lensLength - z)) / lensLength, z];
     const pixel = (q) => [w / 2 + ((q[0] - w / 2) * lensLength) / (lensLength - q[2]), h / 2 + ((q[1] - h / 2) * lensLength) / (lensLength - q[2])];
     // the same pixel at another depth
@@ -169,24 +170,56 @@ export function createRig(meta) {
       // filtered in thousandths of the diagonal so the tuning does not depend on resolution
       return (filters.get(key).next((value / diag) * 1000, t) * diag) / 1000;
     });
-    // Depth of a landmark, in pixels toward the camera from the hips. The pose model gives two readings:
-    // one alongside the picture position, which swings wildly, and one in its 3D reconstruction of the
-    // body (metres about the hips), which is far steadier and is used when it is there. Metres become
-    // pixels by comparing the same spans in the picture and in the reconstruction.
-    let pixelsPerMetre = 0;
-    if (world) {
-      let inPicture = 0;
-      let inBody = 0;
-      for (const [a, b] of [[11, 12], [23, 24], [11, 23], [12, 24], [11, 13], [12, 14]]) {
-        if (!world[a] || !world[b] || (pose[a].visibility ?? 1) < 0.5 || (pose[b].visibility ?? 1) < 0.5) continue;
-        inPicture += Math.hypot((pose[a].x - pose[b].x) * w, (pose[a].y - pose[b].y) * h);
-        inBody += Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y);
+    // Where the body is. The pose model gives its landmarks twice: in the picture, where the lens's
+    // perspective has already made near things big, and as a 3D reconstruction of the body (`world`:
+    // metres about the middle of the hips, x to the picture's right, y down, z away from the camera),
+    // which has no perspective in it. The skeleton is posed on the reconstruction. The picture is only
+    // asked where the camera must be: with the lens known, the hips' place in front of it (tx, ty, tz) is
+    // whatever makes the reconstruction, seen through that lens, fall on the picture's landmarks —
+    //   f·(X + tx) = u·(Z + tz),   f·(Y + ty) = v·(Z + tz)      (u, v: pixels from the picture's middle)
+    // three unknowns, linear, solved by least squares over the landmarks in view.
+    let body = null;
+    if (world && focal) {
+      const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      const rhs = [0, 0, 0];
+      let used = 0;
+      const row = (r, value, weight) => {
+        for (let a = 0; a < 3; a++) {
+          rhs[a] += weight * r[a] * value;
+          for (let b = 0; b < 3; b++) m[a][b] += weight * r[a] * r[b];
+        }
+      };
+      for (let i = 0; i < pose.length && i < world.length; i++) {
+        // The body's own joints decide (shoulders to ankles). The eleven points on the face sit close
+        // together and would otherwise outvote two shoulders, fitting the camera to the head and leaving
+        // the body the wrong size; they only steady the answer.
+        const weight = (pose[i].visibility ?? 1) * (i < 11 ? 0.03 : i > 16 && i < 23 ? 0.2 : 1);
+        if (!Number.isFinite(world[i].x + world[i].y + world[i].z)) continue;
+        if ((pose[i].visibility ?? 1) < 0.5 || pose[i].x < -0.05 || pose[i].x > 1.05 || pose[i].y < -0.05 || pose[i].y > 1.05) continue;
+        const u = (pose[i].x - 0.5) * w;
+        const v = (pose[i].y - 0.5) * h;
+        row([focal, 0, -u], u * world[i].z - focal * world[i].x, weight);
+        row([0, focal, -v], v * world[i].z - focal * world[i].y, weight);
+        if (i >= 11) used++;
       }
-      if (inBody > 0.15) pixelsPerMetre = inPicture / inBody;
+      const det3 = (a) => a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+      const d = det3(m);
+      if (used >= 2 && Math.abs(d) > 1e-9 * Math.abs(m[0][0] * m[1][1] * m[2][2])) {
+        const [tx, ty, tz] = [0, 1, 2].map((c) => det3(m.map((r, a) => r.map((value, b) => (b === c ? rhs[a] : value)))) / d);
+        if (tz > 0.2 && tz < 12) {
+          // the hips' plane is drawn pixel for pixel, so this many pixels are a metre there
+          const perMetre = focal / tz;
+          body = (i) => [w / 2 + perMetre * (world[i].x + tx), h / 2 - perMetre * (world[i].y + ty), -perMetre * world[i].z];
+          out0.camera = [tx, ty, tz];
+        }
+      }
     }
-    const depthOf = (i) => (pixelsPerMetre && world[i] ? -world[i].z * pixelsPerMetre : -(pose[i].z ?? 0) * w);
-    const P = (i) => smooth(i, [pose[i].x * w, (1 - pose[i].y) * h, depthOf(i)]);
-    const out = { matrices: meta.segments.map(() => null), angles: {} };
+    // With the reconstruction placed, a landmark is a point in the scene. Without it (the demo, or no fit)
+    // it is a pixel and a rough depth, which `lens` turns into one.
+    const P = (i) => smooth(i, body ? body(i) : [pose[i].x * w, (1 - pose[i].y) * h, -(pose[i].z ?? 0) * w]);
+    // a landmark moved to another depth along its line of sight
+    const place = body ? (p, z = p[2]) => atDepth(p, z) : lens;
+    const out = { matrices: meta.segments.map(() => null), angles: {}, ...out0 };
     const put = (name, m) => (out.matrices[segIndex[name]] = m);
     const get = (name) => out.matrices[segIndex[name]];
     if (!seen(POSE.shoulderL) || !seen(POSE.shoulderR)) return out;
@@ -241,17 +274,18 @@ export function createRig(meta) {
     state.lengths.torso = Math.max(clamp(seenTorso / (atlasTorso * k), 0.85, 1.4), (state.lengths.torso ?? 1) * 0.9995);
     const trueTorso = atlasTorso * k * state.lengths.torso;
     const back = hipsSeen && shoulders0[2] * facing < -0.12 * w;
-    const lean = !hipsSeen || seenTorso >= trueTorso ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * facing * (back ? -1 : 1);
-    const shoulders = lens(shoulders0, lean);
+    // (the reconstruction already says how far forward the shoulders are)
+    const lean = body ? (hipsSeen ? shoulders0[2] : 0) : !hipsSeen || seenTorso >= trueTorso ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * facing * (back ? -1 : 1);
+    const shoulders = place(shoulders0, lean);
     // Landmarks above the hips keep their own depth differences but ride on the leaning trunk
     const lift = shoulders[2] - shoulders0[2];
     const U = (i) => {
       const p = P(i);
-      return lens(p, p[2] + lift);
+      return place(p, p[2] + lift);
     };
-    const Q = (i) => lens(P(i)); // a landmark below the hips, at its own depth
-    const SL = lens(SL0, SL0[2] + lift);
-    const SR = lens(SR0, SR0[2] + lift);
+    const Q = (i) => place(P(i)); // a landmark below the hips, at its own depth
+    const SL = place(SL0, SL0[2] + lift);
+    const SR = place(SR0, SR0[2] + lift);
     const spineUp = unit(sub(shoulders, hips));
     // The pelvis tips less than the chest does: the lower back takes up the difference
     const tip = Math.acos(clamp(spineUp[1], -1, 1));
@@ -290,6 +324,18 @@ export function createRig(meta) {
       if (direct) {
         const way = sub(to, from);
         if (len(way) > 1e-6) return { end: add(from, mul(unit(way), atlasLength * scale)), along: scale };
+      }
+      // Posed on the 3D reconstruction, the bone simply goes to its landmark, as long as that leaves it
+      // a length a skeleton could have.
+      if (body) {
+        const way = sub(to, from);
+        const far = len(way);
+        if (far > 1e-6) {
+          const full = atlasLength * scale;
+          let end = add(from, mul(way, clamp(far, full * 0.8, full * 1.6) / far));
+          if (fix) end = atDepth(end, fix(end)[2]);
+          return { end, along: len(sub(end, from)) / atlasLength };
+        }
       }
       // The end of the bone is somewhere on the line of sight through its landmark's pixel. That line is
       // R(z) = base + z·slope, and the bone reaches from `from` to wherever on it is one bone-length away.
@@ -472,7 +518,7 @@ export function createRig(meta) {
             // something twice as near looks twice as big. That settles whether the forearm points toward
             // the camera or away far better than the landmarks' own depth does.
             let handDepth = null;
-            if (hand && lensLength < 3 * w) {
+            if (hand && !body && lensLength < 3 * w) {
               const flat = (i) => [hand[i].x * w, hand[i].y * h, 0];
               const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(atlasKnuckles));
               if (looks > 0) handDepth = clamp(lensLength * (1 - k / looks), -lensLength, lensLength * 0.85);
