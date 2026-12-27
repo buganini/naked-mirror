@@ -726,9 +726,21 @@ export function createRig(meta) {
         // one eye is clearly more closed than the other, what the open one shows is that drag, not a squint.
         const [right, left] = [out.angles.eyeRight, out.angles.eyeLeft];
         if (right != null && left != null) {
-          const apart = clamp((Math.abs(right - left) - 0.2) / 0.25, 0, 1);
-          if (right < left) out.angles.eyeRight = right * (1 - apart);
-          else out.angles.eyeLeft = left * (1 - apart);
+          // the face model's own blink scores are weak, but which of the two is higher is a fair second
+          // opinion on which eye is the one closing
+          const scored = (blend?.eyeBlinkRight ?? 0) - (blend?.eyeBlinkLeft ?? 0);
+          const lead = right - left + scored * 0.5; // > 0: the right eye is the more closed
+          const apart = clamp((Math.abs(lead) - 0.06) / 0.14, 0, 1);
+          const open = lead > 0 ? 'Left' : 'Right';
+          out.angles[`eye${open}`] *= 1 - apart;
+          // the open eye's lids are not to be moved by that drag either
+          const field = out.faceField;
+          if (field && apart > 0) {
+            for (let c = 0; c < field.count; c++) {
+              if (field.groups[c] !== `eye${open}`) continue;
+              for (let a = 0; a < 3; a++) field.moves[c * 3 + a] *= 1 - apart;
+            }
+          }
         }
       }
       out.angles.jaw = open;
