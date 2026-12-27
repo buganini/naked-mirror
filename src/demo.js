@@ -11,7 +11,10 @@ const at = (p, v, s) => ({ x: p.x + v.x * s, y: p.y + v.y * s });
 function synthHand(wrist, d, size, p, curl) {
   const n = { x: -d.y, y: d.x };
   const pt = (along, side) => ({ x: wrist.x + (d.x * along + n.x * side * p) * size, y: wrist.y + (d.y * along + n.y * side * p) * size });
-  const lm = [wrist, pt(0.25, -0.3), pt(0.5, -0.62), pt(0.74, -0.84), pt(0.94, -0.98)];
+  // curl 0 is an open hand, 1 a tight fist: the fingers fold back on themselves so the tips end up in the
+  // palm, and the thumb wraps across the front of them
+  const mixc = (a, b) => a + (b - a) * curl;
+  const lm = [wrist, pt(0.25, -0.3), pt(mixc(0.5, 0.52), mixc(-0.62, -0.55)), pt(mixc(0.74, 0.82), mixc(-0.84, -0.38)), pt(mixc(0.94, 0.9), mixc(-0.98, -0.05))];
   const side = [-0.38, -0.12, 0.12, 0.36];
   const mcp = [0.95, 1.0, 0.95, 0.86];
   const fl = [0.95, 1.05, 0.98, 0.8];
@@ -19,7 +22,7 @@ function synthHand(wrist, d, size, p, curl) {
     let along = mcp[f];
     lm.push(pt(along, side[f]));
     [0.42, 0.26, 0.2].forEach((seg, j) => {
-      along += seg * fl[f] * (1 - 0.75 * curl * ((j + 1) / 3));
+      along += seg * fl[f] * mixc(1, [0.3, -0.75, -0.6][j]);
       lm.push(pt(along, side[f] * (1 + 0.08 * (j + 1))));
     });
   }
@@ -161,7 +164,7 @@ export function demoFrame(t) {
     set(e, E, -0.03 * (1 - point));
     set(w, Wr, -0.2 * (1 - point));
     // Fists while dancing; the hand opens for the point
-    hands.push(synthHand(Wr, fd, 40 + 6 * point, dir * 0.85, 0.9 * (1 - point)).map((p) => ({ x: p.x / W, y: p.y / H })));
+    hands.push(synthHand(Wr, fd, 40 + 6 * point, dir * 0.85, 1 - point).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
   arm('left');
   arm('right');
