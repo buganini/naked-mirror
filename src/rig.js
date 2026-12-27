@@ -254,9 +254,10 @@ export function createRig(meta) {
     const reach = (name, from, to, atlasLength, scale, fix) => {
       let flatTo = [to[0] - from[0], to[1] - from[1], 0];
       let seenLength = len(flatTo);
-      // A bone cannot be much longer than the skeleton allows: a landmark that would stretch it further is
-      // wrong, and is pulled back along its own direction to the longest the bone can be
-      const longest = atlasLength * scale * 1.6;
+      // A bone cannot be far longer than the skeleton allows: a landmark that would stretch it further is
+      // wrong, and is pulled back along its own direction. The allowance is wide, because an arm held
+      // toward the camera really does look much bigger than the body's scale says.
+      const longest = atlasLength * scale * 2.8;
       if (seenLength > longest) {
         flatTo = mul(flatTo, longest / seenLength);
         seenLength = longest;
