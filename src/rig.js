@@ -354,7 +354,29 @@ export function createRig(meta) {
       // leave its direction in depth to the sign of a tiny, noisy difference, and the finger would flick.
       if (direct) {
         const way = sub(to, from);
-        if (len(way) > 1e-6) return { end: add(from, mul(unit(way), atlasLength * scale)), along: scale };
+        if (len(way) > 1e-6) {
+          // …and when the picture shows it shorter than that, it leans in depth until its end is back on
+          // the line of sight through its landmark, toward the camera or away as the landmarks have it
+          // (which way is only looked at again once they clearly disagree with the last answer)
+          const length = atlasLength * scale;
+          if (lensLength < 1e8) {
+            // the line of sight through the landmark, and the two places on it one bone-length away
+            const at = pixel(to);
+            const base = [at[0], at[1], 0];
+            const slope = [-(at[0] - w / 2) / lensLength, -(at[1] - h / 2) / lensLength, 1];
+            const gap = sub(base, from);
+            const a = dot(slope, slope);
+            const b = 2 * dot(slope, gap);
+            const root = b * b - 4 * a * (dot(gap, gap) - length * length);
+            if (root > 0) {
+              const was = state.toward[name] ?? (way[2] >= 0 ? 1 : -1);
+              const toward = way[2] * was < -0.15 * length ? -was : was;
+              state.toward[name] = toward;
+              return { end: add(base, mul(slope, -b / (2 * a) + (toward * Math.sqrt(root)) / (2 * a))), along: scale };
+            }
+          }
+          return { end: add(from, mul(unit(way), length)), along: scale };
+        }
       }
       // Posed on the 3D reconstruction, the bone simply goes to its landmark, as long as that leaves it
       // a length a skeleton could have.
@@ -363,7 +385,23 @@ export function createRig(meta) {
         const far = len(way);
         if (far > 1e-6) {
           const full = atlasLength * scale;
-          let end = add(from, mul(way, clamp(far, full * 0.8, full * 1.6) / far));
+          const length = clamp(far, full * 0.8, full * 1.6);
+          let end = to;
+          if (length !== far) {
+            // Too long or too short for a bone: the depth is what is wrong, not the place in the picture,
+            // so the end slides along its line of sight to where the bone does fit (the nearer of the
+            // two such places), or, if it cannot reach the line at all, to the line's nearest point.
+            const at = pixel(to);
+            const base = [at[0], at[1], 0];
+            const slope = [-(at[0] - w / 2) / lensLength, -(at[1] - h / 2) / lensLength, 1];
+            const gap = sub(base, from);
+            const a = dot(slope, slope);
+            const b = 2 * dot(slope, gap);
+            const root = b * b - 4 * a * (dot(gap, gap) - length * length);
+            const middle = -b / (2 * a);
+            const z = root > 0 ? middle + Math.sign(to[2] - middle || 1) * (Math.sqrt(root) / (2 * a)) : middle;
+            end = add(base, mul(slope, z));
+          }
           if (fix) end = atDepth(end, fix(end)[2]);
           return { end, along: len(sub(end, from)) / atlasLength };
         }
@@ -511,7 +549,13 @@ export function createRig(meta) {
       if (seen(idx('elbow'))) {
         const E0 = U(idx('elbow'));
         const hasWrist = seen(idx('wrist'));
-        const W0 = hasWrist ? U(idx('wrist')) : null;
+        let W0 = hasWrist ? U(idx('wrist')) : null;
+        // The hand model sees the wrist far better than the pose model does (the two can be a hand's
+        // width apart), so where it has this hand the wrist is where it says, at the pose model's depth
+        if (hasWrist && handOf[side]?.hand) {
+          const root = handOf[side].hand[0];
+          W0 = lens(smooth(`${side}hw`, [root.x * w, (1 - root.y) * h, 0]), W0[2]);
+        }
         // The elbow bends forward, so the forearm shows which way the front of the upper arm faces
         const upperRef = hasWrist ? across(sub(W0, E0), sub(E0, S), chestForward) : chestForward;
         const E = limb(`${side} upper arm`, j.shoulder, j.elbow, atlasForward, S, E0, upperRef, k, outOfTrunk);
@@ -549,12 +593,15 @@ export function createRig(meta) {
             // something twice as near looks twice as big. That settles whether the forearm points toward
             // the camera or away far better than the landmarks' own depth does.
             let handDepth = null;
-            if (hand && !body && lensLength < 3 * w) {
+            if (hand && lensLength < 3 * w) {
               const flat = (i) => [hand[i].x * w, hand[i].y * h, 0];
               const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(atlasKnuckles));
-              if (looks > 0) handDepth = clamp(lensLength * (1 - k / looks), -lensLength, lensLength * 0.85);
+              if (looks > 0) handDepth = smooth(`${side}hd`, [0, 0, clamp(lensLength * (1 - k / looks), -lensLength * 0.5, lensLength * 0.8)])[2];
             }
-            let aim = wristTarget;
+            // On the reconstruction that is the better word on the wrist's depth too: the pose model's own
+            // is a guess, while a hand that looks half as big again as the body's scale makes it is that
+            // much nearer. (People's hands differ, so the two are averaged, the hand counting double.)
+            let aim = body && handDepth != null ? atDepth(wristTarget, (wristTarget[2] + 2 * handDepth) / 3) : wristTarget;
             let Wr = null;
             for (let pass = 0; pass < 3; pass++) {
               const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk, false, handDepth);
@@ -695,6 +742,21 @@ export function createRig(meta) {
       const headDepth = apply(matrix, head.atlasAt)[2];
       const shrink = (lensLength - headDepth) / lensLength;
       matrix = multiply([shrink, 0, 0, 0, 0, shrink, 0, 0, 0, 0, shrink, 0, (w / 2) * (1 - shrink), (h / 2) * (1 - shrink), headDepth * (1 - shrink), 1], matrix);
+      // That is right for the one depth it was worked out at. But a head is deep: its sides are further
+      // from the camera than its face, and the picture it was sized from already showed them smaller for
+      // it, so drawn through the lens they would be made smaller twice. The head is therefore sized
+      // once more, about the bridge of the nose, until it is drawn as wide and as long as the picture has it.
+      if (head.face && lensLength < 1e8 && [234, 454, 168, 152].every((i) => face[i])) {
+        const inPicture = (i) => [face[i].x * w, (1 - face[i].y) * h];
+        const drawn = (p) => pixel(apply(matrix, p));
+        const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        // (the same allowances for flesh over the bone as where the head was first sized)
+        const wide = span(inPicture(234), inPicture(454)) / 1.04 / span(drawn(J.head.earLeft), drawn(J.head.earRight));
+        const long = span(inPicture(168), inPicture(152)) / 1.08 / span(drawn(J.head.nasion), drawn(J.head.chin));
+        const grow = clamp(Math.max(wide, long), 0.85, 1.3);
+        const about = apply(matrix, J.head.nasion);
+        matrix = multiply([grow, 0, 0, 0, 0, grow, 0, 0, 0, 0, grow, 0, about[0] * (1 - grow), about[1] * (1 - grow), about[2] * (1 - grow), 1], matrix);
+      }
       // …and the skull stays on the end of the neck: no further from the chest than the neck is long, no
       // nearer than it can fold, and not swung out past where the neck can lean
       const neckLength = len(sub(J.head.base, J.spine.neckBase)) * k;
