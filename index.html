@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Naked Mirror — 即時骨骼肌肉鏡</title>
+  <meta name="description" content="用攝影機即時分析姿勢,在身上畫出骨骼與肌肉。">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <div id="stage" class="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay" width="1280" height="720"></canvas>
+    </div>
+
+    <section id="intro" class="intro">
+      <h1>Naked Mirror</h1>
+      <p>打開攝影機,即時看見手臂與手掌底下的骨骼與肌肉。<br>影像只在你的瀏覽器內處理,不會上傳。</p>
+      <div class="row">
+        <button id="btnCamera" class="primary">開啟攝影機</button>
+        <button id="btnDemo">看示範動畫</button>
+      </div>
+    </section>
+
+    <div id="status" class="status" hidden></div>
+
+    <footer class="controls">
+      <button id="btnCamera2">攝影機</button>
+      <button id="btnFlip">切換鏡頭</button>
+      <button id="btnDemo2">示範</button>
+      <label><input type="checkbox" id="optVideo" checked> 影像</label>
+      <label><input type="checkbox" id="optBones" checked> 骨骼</label>
+      <label><input type="checkbox" id="optMuscles" checked> 肌肉</label>
+      <label><input type="checkbox" id="optPoints"> 關鍵點</label>
+      <button id="btnAlpha" title="切換肌肉透明度(快捷鍵 M)">肌肉 85%</button>
+      <label class="slider"><input type="range" id="optAlpha" min="10" max="100" value="85" aria-label="肌肉不透明度"></label>
+    </footer>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
