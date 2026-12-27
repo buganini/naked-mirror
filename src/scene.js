@@ -175,10 +175,8 @@ export function createRenderer(glCanvas) {
   const key = new THREE.DirectionalLight(0xffffff, 2.2);
   key.position.set(-0.4, 0.5, 1);
   scene.add(key);
-  // A pinhole camera like the one that took the picture: on the picture's axis, `focal` pixels in front of
-  // the plane the hips are in, so that plane is drawn pixel for pixel and nearer things come out bigger
-  const camera = new THREE.PerspectiveCamera(50, 1, 10, 8000);
-  let focal = 0;
+  const camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 8000);
+  camera.position.z = 4000;
   const pickTarget = new THREE.WebGLRenderTarget(1, 1);
   const pickPixel = new Uint8Array(4);
 
@@ -189,8 +187,6 @@ export function createRenderer(glCanvas) {
   let meshes = []; // { mesh, part, material, pickMaterial, base, side, id, label, name, kind, shade, mainSegment }
   let failure = null;
   let lastSolve = null;
-  let lastInput = null;
-  let solvedFocal = 0;
   const faceBoxes = {};
   let placedField = null; // this frame's face landmarks, laid over the atlas
   let size = [0, 0];
@@ -307,25 +303,14 @@ export function createRenderer(glCanvas) {
   // frozen: keep the pose solved last time (the picture is paused), so nothing drifts.
   function render(w, h, input, opts, seconds, frozen = false) {
     if (!rig) return null;
-    const wanted = w / 2 / Math.tan(((opts.fov ?? 60) * Math.PI) / 360); // from the horizontal angle of view
-    if (size[0] !== w || size[1] !== h || focal !== wanted) {
-      if (size[0] !== w || size[1] !== h) renderer.setSize(w, h, false);
+    if (size[0] !== w || size[1] !== h) {
       size = [w, h];
-      focal = wanted;
-      camera.position.set(w / 2, h / 2, focal);
-      camera.fov = (2 * Math.atan(h / 2 / focal) * 180) / Math.PI;
-      camera.aspect = w / h;
-      camera.near = Math.max(10, focal - 3000);
-      camera.far = focal + 5000;
+      renderer.setSize(w, h, false);
+      camera.right = w;
+      camera.top = h;
       camera.updateProjectionMatrix();
     }
-    // A paused picture keeps the pose it had — solved again only if the lens has been changed meanwhile
-    const sameLens = solvedFocal === focal;
-    if (!frozen && input.pose) lastInput = { input, seconds };
-    const solved = frozen && lastSolve && sameLens ? lastSolve
-      : frozen && lastInput ? rig.solve({ ...lastInput.input, focal }, w, h, lastInput.seconds)
-      : input.pose ? rig.solve({ ...input, focal }, w, h, seconds) : null;
-    solvedFocal = focal;
+    const solved = frozen && lastSolve ? lastSolve : input.pose ? rig.solve(input, w, h, seconds) : null;
     lastSolve = solved;
     if (solved) {
       // A segment the picture has no landmarks for borrows its parent's matrix, so it stays attached

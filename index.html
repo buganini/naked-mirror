@@ -17,7 +17,6 @@
       "./src/muscles.js": "./src/muscles.js?v=__VERSION__",
       "./src/rig.js": "./src/rig.js?v=__VERSION__",
       "./src/scene.js": "./src/scene.js?v=__VERSION__",
-      "./src/lens.js": "./src/lens.js?v=__VERSION__",
       "./src/i18n.js": "./src/i18n.js?v=__VERSION__"
     }
   }
@@ -73,8 +72,6 @@
       <label title="Shown in brackets after each English name">2nd language <select id="optLang"><option value="">Off</option></select></label>
       <button id="btnAlpha" title="Cycle muscle opacity (shortcut: M)">Muscle 85%</button>
       <label class="slider"><input type="range" id="optAlpha" min="10" max="100" value="85" aria-label="Muscle opacity"></label>
-      <label class="slider" title="Angle of view of your camera's lens: adjust until the model's perspective matches the picture">Lens <input type="range" id="optFov" min="10" max="110" value="40" aria-label="Lens angle of view"> <span id="fovValue">40°</span></label>
-      <label title="Work the lens out from the picture"><input type="checkbox" id="optFovAuto"> Auto</label>
       <span id="selection" class="selection" hidden></span>
       <span class="legend" title="Muscle colour shows its state"><i class="sw contracted"></i>contracted <i class="sw stretched"></i>stretched</span>
     </footer>
