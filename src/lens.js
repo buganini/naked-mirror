@@ -12,7 +12,7 @@
 // so frames are kept only then, and the angle reported is the middle one of those kept.
 
 const KEEP = 240; // frames remembered
-const NEEDED = 25; // frames before an answer is given
+const NEEDED = 15; // frames before an answer is given
 
 // Solves the n×n system a·x = b in place (Gaussian elimination with pivoting); null if it has no one answer
 function solveLinear(a, b) {
@@ -55,7 +55,7 @@ export function focalFromFrame(pose, world, w, h) {
   for (let i = 0; i < pose.length && i < world.length; i++) {
     const weight = Math.min(pose[i].visibility ?? 1, world[i].visibility ?? 1);
     // only landmarks really in the picture: the model guesses the rest
-    if (weight < 0.7 || pose[i].x < 0 || pose[i].x > 1 || pose[i].y < 0 || pose[i].y > 1) continue;
+    if (weight < 0.5 || pose[i].x < 0 || pose[i].x > 1 || pose[i].y < 0 || pose[i].y > 1) continue;
     const u = (pose[i].x - 0.5) * w;
     const v = (pose[i].y - 0.5) * h;
     const { x, y, z } = world[i];
@@ -68,7 +68,7 @@ export function focalFromFrame(pose, world, w, h) {
   if (used < 8) return null;
   // how much depth the body has in this frame, in metres
   const depthSpread = Math.sqrt(Math.max(0, depthSquares / used - (depthSum / used) ** 2));
-  if (depthSpread < 0.1) return null;
+  if (depthSpread < 0.06) return null;
   const answer = solveLinear(ata, atb);
   if (!answer) return null;
   const [f, , , distance] = answer;
@@ -81,6 +81,7 @@ export function createLensEstimator() {
   return {
     // Takes one frame; returns the angle of view now believed (degrees across the picture), or null
     add(pose, world, w, h) {
+      this.seen++;
       const f = pose && world ? focalFromFrame(pose, world, w, h) : null;
       if (f) {
         const angle = (2 * Math.atan(w / 2 / f) * 180) / Math.PI;
@@ -99,8 +100,13 @@ export function createLensEstimator() {
     get frames() {
       return angles.length;
     },
+    get needed() {
+      return NEEDED;
+    },
+    seen: 0, // frames offered, usable or not
     reset() {
       angles.length = 0;
+      this.seen = 0;
     },
   };
 }

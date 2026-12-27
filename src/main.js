@@ -169,7 +169,10 @@ function detect(now) {
       const result = detectors.pose.detectForVideo(video, now);
       out.pose = result.landmarks[0] ?? null;
       // every frame also says something about the lens the picture was taken through
-      if (lens.auto) lens.add(out.pose, result.worldLandmarks?.[0], video.videoWidth, video.videoHeight);
+      if (lens.auto) {
+        lens.world = !!result.worldLandmarks?.[0];
+        lens.add(out.pose, result.worldLandmarks?.[0], video.videoWidth, video.videoHeight);
+      }
       // The person's silhouette, used to fit the limbs' thickness. Builds change slowly, so it is only
       // read back from the GPU a couple of times a second.
       const mask = result.segmentationMasks?.[0];
@@ -385,7 +388,10 @@ const lens = {
   smoothed: null,
   add(pose, world, w, h) {
     const found = estimator.add(pose, world, w, h);
-    if (found == null) return;
+    if (found == null) {
+      showFov(); // progress
+      return;
+    }
     // eased, so the model does not twitch as the estimate settles
     this.smoothed = this.smoothed == null ? found : this.smoothed + (found - this.smoothed) * 0.05;
     fovInput.value = Math.round(this.smoothed);
@@ -397,8 +403,12 @@ const lens = {
 };
 const showFov = () => {
   const waiting = lens.auto && lens.smoothed == null;
-  $('fovValue').textContent = `${fovInput.value}°${waiting ? ' …' : ''}`;
-  $('fovValue').title = waiting ? 'Still working out your lens: move about a little, or reach toward the camera' : '';
+  // while it is still being worked out: how many usable frames so far, of those needed
+  $('fovValue').textContent = `${fovInput.value}°${waiting ? ` (${estimator.frames}/${estimator.needed})` : lens.auto ? ' auto' : ''}`;
+  $('fovValue').title = waiting
+    ? estimator.seen && !lens.world ? 'The pose model gave no 3D landmarks, so the lens cannot be worked out here: set it by hand'
+      : 'Working out your lens. Only frames where your body has some depth count: reach toward the camera, or turn a little'
+    : '';
 };
 fovInput.value = localStorage.getItem('fov') ?? fovInput.value;
 fovAuto.checked = lens.auto;
