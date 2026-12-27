@@ -214,110 +214,149 @@ const slice = (pts, axis, from, to) => {
 };
 
 // ---------- Joint centres, taken from the bones ----------
-// Atlas axes: +X is the subject's left, −Y is forward, +Z is up; units are millimetres.
+// Atlas axes: +X is the subject's left, −Y is forward, +Z is up; units are millimetres. The figure stands
+// with its arms hanging, so "upper end" and "lower end" of a limb bone are simply high and low Z.
+// Every pivot below is the centre of the real joint, found from the shape of the bones that form it.
+
+// The half of a set of points nearest the midline
+const medial = (pts) => [...pts].sort((a, b) => Math.abs(a[0]) - Math.abs(b[0])).slice(0, Math.ceil(pts.length / 2));
+// The points within `depth` mm of a bone's top (sign +1) or bottom (−1)
+const cap = (pts, sign, depth) => {
+  const limit = sign > 0 ? Math.max(...pts.map((p) => p[2])) - depth : Math.min(...pts.map((p) => p[2])) + depth;
+  return pts.filter((p) => (sign > 0 ? p[2] >= limit : p[2] <= limit));
+};
+// Ends of a bone along the line from `origin` through its middle: fractions 0 (near) to 1 (far)
+const alongBone = (pts, origin) => {
+  const axis = sub(mean(pts), origin);
+  const t = pts.map((q) => dot(q, axis));
+  const lo = Math.min(...t);
+  const hi = Math.max(...t);
+  return (from, to) => mean(pts.filter((_, n) => (t[n] - lo) / (hi - lo) >= from && (t[n] - lo) / (hi - lo) <= to));
+};
 
 const J = {};
+const FINGERS = { thumb: 'thumb', index: 'index finger', middle: 'middle finger', ring: 'ring finger', little: 'little finger' };
+const METACARPAL = { thumb: 'first', index: 'second', middle: 'third', ring: 'fourth', little: 'fifth' };
+const fingerChain = {}; // side → finger → [{ bone, joint, pivot, tip }]
 for (const side of ['left', 'right']) {
   const s = (n) => `${side} ${n}`;
-  const of = (n) => `${n} of ${side}`;
   const humerus = points(s('humerus'));
-  const forearm = points(s('radius'), s('ulna'));
   const femur = points(s('femur'));
-  const tibia = points(s('tibia'));
-  // The head of the femur is the upper end's inner half
-  const femurTop = femur.filter((p) => p[2] > Math.max(...femur.map((q) => q[2])) - 45);
-  const inner = femurTop.sort((a, b) => Math.abs(a[0]) - Math.abs(b[0])).slice(0, Math.ceil(femurTop.length / 2));
+  const hand = alongBone(points(s('third metacarpal bone')), mean(points(s('capitate'))));
   J[side] = {
-    shoulder: slice(humerus, 2, 0.9, 1),
-    elbow: slice(humerus, 2, 0, 0.05),
-    wrist: slice(forearm, 2, 0, 0.04),
+    // sternoclavicular: the collarbone's end at the breastbone
+    collar: slice(points(s('clavicle')), 0, ...(side === 'left' ? [0, 0.08] : [0.92, 1])),
+    // glenohumeral: the ball of the humerus — the inner half of its top
+    shoulder: mean(medial(cap(humerus, 1, 38))),
+    // elbow: between the two condyles at the bottom of the humerus
+    elbow: mean(cap(humerus, -1, 16)),
+    // wrist: the head of the capitate, about which the hand both bends and tilts
+    wrist: slice(points(s('capitate')), 2, 0.65, 1),
     indexKnuckle: slice(points(s('second metacarpal bone')), 2, 0, 0.12),
-    middleKnuckle: slice(points(s('third metacarpal bone')), 2, 0, 0.12),
+    middleKnuckle: hand(0.88, 1),
     pinkyKnuckle: slice(points(s('fifth metacarpal bone')), 2, 0, 0.12),
     middleTip: slice(points(`distal phalanx of ${side} middle finger`), 2, 0, 0.2),
-    hip: mean(inner),
-    knee: slice(femur, 2, 0, 0.04),
-    ankle: slice(tibia, 2, 0, 0.04),
+    // hip: the ball of the femur
+    hip: mean(medial(cap(femur, 1, 45))),
+    // knee: the axis through the two condyles, a little above the femur's lowest surface
+    knee: mean(cap(femur, -1, 32)),
+    // ankle: the dome of the talus, which the shin bones grip
+    ankle: slice(points(s('talus')), 2, 0.6, 1),
+    // ball of the foot: the heads of the five metatarsals
+    ball: mean(['first', 'second', 'third', 'fourth', 'fifth'].map((n) => slice(points(s(`${n} metatarsal bone`)), 1, 0, 0.1))),
     heel: slice(points(s('calcaneus')), 1, 0.85, 1), // rearmost
     toe: slice(points(`distal phalanx of ${side} big toe`), 1, 0, 0.3), // foremost
+    // the two ends of the axis the radius turns about as the palm is turned over: the head of the radius
+    // at the elbow and the head of the ulna at the wrist
+    radialHead: slice(points(s('radius')), 2, 0.95, 1),
+    ulnarHead: slice(points(s('ulna')), 2, 0, 0.05),
   };
+  // Fingers: each bone turns about the head of the bone before it
+  fingerChain[side] = {};
+  for (const [finger, label] of Object.entries(FINGERS)) {
+    const metacarpal = alongBone(points(s(`${METACARPAL[finger]} metacarpal bone`)), J[side].wrist);
+    const names = finger === 'thumb'
+      ? [[s('first metacarpal bone'), 'carpometacarpal'], [`proximal phalanx of ${side} thumb`, 'metacarpophalangeal'], [`distal phalanx of ${side} thumb`, 'interphalangeal']]
+      : [[`proximal phalanx of ${side} ${label}`, 'metacarpophalangeal'], [`middle phalanx of ${side} ${label}`, 'proximal interphalangeal'], [`distal phalanx of ${side} ${label}`, 'distal interphalangeal']];
+    let pivot = finger === 'thumb' ? metacarpal(0, 0.12) : metacarpal(0.88, 1);
+    fingerChain[side][finger] = names.map(([bone, joint]) => {
+      const ends = alongBone(points(bone), J[side].wrist);
+      const link = { bone, joint, pivot, tip: ends(0.9, 1) };
+      pivot = ends(0.88, 1); // the next bone turns about this one's head
+      return link;
+    });
+  }
 }
 const skullParts = parts.filter((p) => /^(frontal|occipital|left parietal|right parietal|left temporal|right temporal|sphenoid) bone$/.test(p.name)).map((p) => p.name);
 const skull = points(...skullParts);
+// Temporomandibular joint: the condyles are the rear pair of the mandible's two pairs of upward processes
+const jawTop = cap(points('mandible'), 1, 9);
+const condyles = [...jawTop].sort((a, b) => b[1] - a[1]).slice(0, Math.ceil(jawTop.length * 0.4));
 J.head = {
   top: slice(skull, 2, 0.97, 1),
-  base: slice(points('atlas'), 2, 0, 1),
+  // atlanto-occipital: where the skull sits on the first neck vertebra
+  base: slice(points('atlas'), 2, 0.6, 1),
   earLeft: slice(points('left temporal bone'), 0, 0.92, 1),
   earRight: slice(points('right temporal bone'), 0, 0, 0.08),
   nasion: slice(points('frontal bone').filter((p) => Math.abs(p[0]) < 8), 2, 0, 0.06),
   chin: slice(points('mandible').filter((p) => Math.abs(p[0]) < 12), 2, 0, 0.1),
-  jawHinge: mean([slice(points('mandible'), 2, 0.93, 1)].map((p) => [0, p[1], p[2]])),
+  jawHinge: [0, mean(condyles)[1], mean(condyles)[2]],
 };
+const between2 = (lower, upper) => lerp(slice(points(lower), 2, 0.7, 1), slice(points(upper), 2, 0, 0.3), 0.5);
 J.spine = {
-  neckBase: slice(points('first thoracic vertebra'), 2, 0, 1),
-  chestBase: slice(points('twelfth thoracic vertebra'), 2, 0, 1),
-  pelvisTop: slice(points('sacrum'), 2, 0.85, 1),
+  // lumbosacral: top of the sacrum under the fifth lumbar vertebra
+  pelvisTop: between2('sacrum', 'fifth lumbar vertebra'),
+  // thoracolumbar: between the first lumbar and twelfth thoracic vertebrae
+  chestBase: between2('first lumbar vertebra', 'twelfth thoracic vertebra'),
+  // cervicothoracic: between the first thoracic and seventh cervical vertebrae
+  neckBase: between2('first thoracic vertebra', 'seventh cervical vertebra'),
 };
 J.spine.hips = lerp(J.left.hip, J.right.hip, 0.5);
 J.spine.shoulders = lerp(J.left.shoulder, J.right.shoulder, 0.5);
 
-// ---------- Rig segments ----------
-// Each is a line through the atlas: the bones along it move with it, and the soft parts follow the bones.
-
+// ---------- The skeleton's topology ----------
+// A tree of segments rooted at the pelvis. Each segment turns about `a`, the joint that ties it to its
+// parent, and runs to `b`; `joint` names that joint. The bones on a segment move rigidly with it (the
+// vertebrae of the neck and lower back are shared out between the segments they lie between), and the soft
+// parts follow the bones. A segment the picture gives no landmarks for takes its parent's motion.
+//
+//   pelvis ─ waist ─ chest ─ neck ─ head ─ jaw
+//      │                └─ shoulder girdle ─ upper arm ─ forearm (ulna) ─ radius ─ hand ─ thumb 0·1·2, index…little 0·1·2
+//      └─ thigh ─ shank ─ foot ─ toes
 const SEGMENTS = [
-  { name: 'pelvis', a: J.spine.hips, b: J.spine.pelvisTop, r: 150 },
-  { name: 'chest', a: J.spine.chestBase, b: J.spine.neckBase, r: 150 },
-  { name: 'head', a: J.head.base, b: J.head.top, r: 100 },
-  { name: 'jaw', a: J.head.jawHinge, b: J.head.chin, r: 0 }, // by name only
+  { name: 'pelvis', parent: null, joint: 'root, midway between the hip joints', a: J.spine.hips, b: J.spine.pelvisTop },
+  { name: 'waist', parent: 'pelvis', joint: 'lumbosacral', a: J.spine.pelvisTop, b: J.spine.chestBase },
+  { name: 'chest', parent: 'waist', joint: 'thoracolumbar', a: J.spine.chestBase, b: J.spine.neckBase },
+  { name: 'neck', parent: 'chest', joint: 'cervicothoracic', a: J.spine.neckBase, b: J.head.base },
+  { name: 'head', parent: 'neck', joint: 'atlanto-occipital', a: J.head.base, b: J.head.top },
+  { name: 'jaw', parent: 'head', joint: 'temporomandibular', a: J.head.jawHinge, b: J.head.chin },
 ];
-for (const side of ['left', 'right']) {
-  const j = J[side];
-  SEGMENTS.push(
-    { name: `${side} upper arm`, side, a: j.shoulder, b: j.elbow, r: 48 },
-    { name: `${side} forearm`, side, a: j.elbow, b: j.wrist, r: 40 },
-    { name: `${side} hand`, side, a: j.wrist, b: j.middleTip, r: 40 },
-    { name: `${side} thigh`, side, a: j.hip, b: j.knee, r: 85 },
-    { name: `${side} shank`, side, a: j.knee, b: j.ankle, r: 55 },
-    { name: `${side} foot`, side, a: j.heel, b: j.toe, r: 45 },
-  );
-}
-// Fingers: one segment per phalanx (and the thumb's metacarpal), from one end of the bone to the other.
-// They carry only their own bone; the hand's muscles stay with the hand.
-const FINGERS = { thumb: 'thumb', index: 'index finger', middle: 'middle finger', ring: 'ring finger', little: 'little finger' };
 const fingerSegmentOf = new Map(); // bone name → segment name
 for (const side of ['left', 'right']) {
-  const wrist = J[side].wrist;
-  for (const [finger, label] of Object.entries(FINGERS)) {
-    const bones = [
-      finger === 'thumb' ? `${side} first metacarpal bone` : null,
-      `proximal phalanx of ${side} ${label}`,
-      finger === 'thumb' ? null : `middle phalanx of ${side} ${label}`,
-      `distal phalanx of ${side} ${label}`,
-    ];
-    let parent = `${side} hand`;
-    bones.forEach((bone, i) => {
-      if (!bone) return;
-      const pts = points(bone);
-      // ends of the bone along the line from the wrist through its middle
-      const axis = sub(mean(pts), wrist);
-      const along = pts.map((q) => dot(q, axis));
-      const lo = Math.min(...along);
-      const hi = Math.max(...along);
-      const end = (from, to) => mean(pts.filter((_, n) => (along[n] - lo) / (hi - lo) >= from && (along[n] - lo) / (hi - lo) <= to));
-      const name = `${side} ${finger} ${i}`;
-      SEGMENTS.push({ name, side, a: end(0, 0.12), b: end(0.88, 1), r: 0, parent });
-      fingerSegmentOf.set(bone, name);
+  const j = J[side];
+  const s = (n) => `${side} ${n}`;
+  SEGMENTS.push(
+    { name: s('shoulder girdle'), side, parent: 'chest', joint: 'sternoclavicular', a: j.collar, b: j.shoulder },
+    { name: s('upper arm'), side, parent: s('shoulder girdle'), joint: 'glenohumeral (shoulder)', a: j.shoulder, b: j.elbow },
+    { name: s('forearm'), side, parent: s('upper arm'), joint: 'elbow', a: j.elbow, b: j.wrist },
+    // the forearm segment is the ulna, hinged on the humerus; the radius rolls round it and carries the hand
+    { name: s('radius'), side, parent: s('forearm'), joint: 'radioulnar (pronation and supination)', a: j.radialHead, b: j.ulnarHead },
+    { name: s('hand'), side, parent: s('radius'), joint: 'wrist (radiocarpal and midcarpal)', a: j.wrist, b: j.middleKnuckle },
+    { name: s('thigh'), side, parent: 'pelvis', joint: 'hip', a: j.hip, b: j.knee },
+    { name: s('shank'), side, parent: s('thigh'), joint: 'knee', a: j.knee, b: j.ankle },
+    // the foot is laid along the line from heel to toe, and hangs from the ankle
+    { name: s('foot'), side, parent: s('shank'), joint: 'ankle (talocrural)', pivot: j.ankle, a: j.heel, b: j.toe },
+    { name: s('toes'), side, parent: s('foot'), joint: 'metatarsophalangeal', a: j.ball, b: j.toe },
+  );
+  for (const [finger, chain] of Object.entries(fingerChain[side])) {
+    let parent = s('hand');
+    chain.forEach((link, i) => {
+      const name = s(`${finger} ${i}`);
+      SEGMENTS.push({ name, side, parent, joint: link.joint, a: link.pivot, b: link.tip });
+      fingerSegmentOf.set(link.bone, name);
       parent = name;
     });
   }
-}
-// Where a segment's matrix comes from when the picture has no landmarks for it
-const LIMB_PARENT = { 'upper arm': 'chest', forearm: 'upper arm', hand: 'forearm', thigh: 'pelvis', shank: 'thigh', foot: 'shank' };
-for (const s of SEGMENTS) {
-  if (s.parent) continue;
-  const m = s.name.match(/^(left|right) (.+)$/);
-  if (m) s.parent = /chest|pelvis/.test(LIMB_PARENT[m[2]]) ? LIMB_PARENT[m[2]] : `${m[1]} ${LIMB_PARENT[m[2]]}`;
-  else s.parent = { jaw: 'head', head: 'chest', pelvis: 'chest' }[s.name] ?? null;
 }
 const seg = Object.fromEntries(SEGMENTS.map((s, i) => [s.name, i]));
 
@@ -332,16 +371,26 @@ function rigidSegment(part) {
     const t = Math.max(0, Math.min(1, (z - lowZ) / (highZ - lowZ)));
     return [seg[lowSeg], seg[highSeg], 1 - t];
   };
-  if (/cervical|atlas$|^axis$|hyoid/.test(n)) return between('chest', 'head', J.spine.neckBase[2], J.head.base[2]);
-  if (/lumbar/.test(n)) return between('pelvis', 'chest', J.spine.pelvisTop[2], J.spine.chestBase[2]);
+  // through a middle segment: all of the low one at the bottom, of the middle one halfway, of the high one on top
+  const through = (low, middle, high, lowZ, highZ) => {
+    const t = 1 - between(low, high, lowZ, highZ)[2]; // 0 at the bottom, 1 at the top
+    return t < 0.5 ? [seg[low], seg[middle], 1 - 2 * t] : [seg[middle], seg[high], 2 - 2 * t];
+  };
+  // the hyoid and the larynx hang in front of the neck and go with it, not with the jaw or the skull
+  if (/hyoid|thyroid|cricoid|arytenoid|epiglott|corniculate|trachea/.test(n)) return [seg.neck, seg.neck, 1];
+  if (/cervical|atlas$|^axis$/.test(n)) return through('chest', 'neck', 'head', J.spine.neckBase[2], J.head.base[2]);
+  if (/lumbar/.test(n)) return through('pelvis', 'waist', 'chest', J.spine.pelvisTop[2], J.spine.chestBase[2]);
   if (/mandible|lower .*tooth/.test(n)) return [seg.jaw, seg.jaw, 1];
   if (/tooth|frontal|parietal|occipital|temporal|sphenoid|ethmoid|maxilla|zygomatic|nasal|lacrimal|vomer|palatine|concha/.test(n)) return [seg.head, seg.head, 1];
-  if (/thoracic|rib|costal|sternum|manubrium|xiphoid|clavicle|scapula/.test(n)) return [seg.chest, seg.chest, 1];
+  if (side && /clavicle|scapula/.test(n)) return [seg[`${side} shoulder girdle`], seg[`${side} shoulder girdle`], 1];
+  if (/thoracic|rib|costal|sternum|manubrium|xiphoid/.test(n)) return [seg.chest, seg.chest, 1];
   if (/sacrum|coccyx|hip bone/.test(n)) return [seg.pelvis, seg.pelvis, 1];
   if (!side) return null;
   const limb = (name) => [seg[`${side} ${name}`], seg[`${side} ${name}`], 1];
   if (/humerus/.test(n)) return limb('upper arm');
-  if (/radius|ulna/.test(n)) return limb('forearm');
+  if (/radius/.test(n)) return limb('radius');
+  if (/ulna/.test(n)) return limb('forearm');
+  if (/phalanx of .* toe/.test(n)) return limb('toes');
   if (/foot|toe|metatarsal|calcaneus|talus|cuboid|cuneiform|navicular/.test(n)) return limb('foot');
   if (/metacarpal|finger|thumb|scaphoid|lunate|triquetr|pisiform|trapezium|trapezoid|capitate|hamate|hand/.test(n)) return limb('hand');
   if (/femur|patella/.test(n)) return limb('thigh');
@@ -356,6 +405,8 @@ const CELL = 24; // mm
 const boneGrid = new Map(); // cell → [x, y, z, bone number, ...]
 const boneRig = []; // bone number → [segment, segment, weight of the first]
 const boneSide = [];
+const boneGroup = [];
+const boneIsFinger = [];
 const cellKey = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512);
 function indexBones() {
   for (const part of parts) {
@@ -364,6 +415,9 @@ function indexBones() {
     if (!rig) continue;
     const number = boneRig.length;
     boneRig.push(rig);
+    // Finger bones are in too, so the long tendons bend through each knuckle with the finger they run along
+    boneIsFinger.push(fingerSegmentOf.has(part.name));
+    boneGroup.push(null); // filled in once the segments' groups are known
     boneSide.push(/\bleft\b/.test(part.name) ? 'left' : /\bright\b/.test(part.name) ? 'right' : null);
     for (let i = 0; i < part.pos.length; i += 3) {
       const key = cellKey(Math.floor(part.pos[i] / CELL), Math.floor(part.pos[i + 1] / CELL), Math.floor(part.pos[i + 2] / CELL));
@@ -374,7 +428,35 @@ function indexBones() {
 }
 const NEAREST = 3; // bones each vertex listens to
 let boneDistance = 0; // of the vertex just weighed, in mm
-function softWeights(part, i) {
+let alongFinger = false; // whether that vertex lies along a finger bone
+// A part may only follow bones of its own neighbourhood. In the atlas the hands hang beside the hips, so
+// without this a forearm muscle would have vertices tied to the pelvis and be torn apart when the arm moves.
+const groupOf = (segment) => {
+  const name = SEGMENTS[segment].name;
+  if (/forearm|radius|hand|thumb|index|middle|ring|little/.test(name)) return 'lower arm';
+  if (/upper arm|girdle/.test(name)) return 'upper arm';
+  if (/shank|foot|toes/.test(name)) return 'lower leg';
+  if (/thigh/.test(name)) return 'thigh';
+  return 'trunk';
+};
+const NEIGHBOURS = {
+  'lower arm': ['lower arm', 'upper arm'],
+  'upper arm': ['upper arm', 'lower arm', 'trunk'],
+  trunk: ['trunk', 'upper arm', 'thigh'],
+  thigh: ['thigh', 'trunk', 'lower leg'],
+  'lower leg': ['lower leg', 'thigh'],
+};
+// The neighbourhoods a part may use: those of the group most of its vertices are nearest to
+function allowedFor(part) {
+  const votes = {};
+  for (let i = 0; i < part.pos.length / 3; i += 7) {
+    const [first] = softWeights(part, i, null);
+    votes[groupOf(first)] = (votes[groupOf(first)] ?? 0) + 1;
+  }
+  const home = Object.entries(votes).sort((a, b) => b[1] - a[1])[0][0];
+  return new Set(NEIGHBOURS[home]);
+}
+function softWeights(part, i, allowed) {
   const p = V(part.pos, i);
   const side = /\bleft\b/.test(part.name) ? 'left' : /\bright\b/.test(part.name) ? 'right' : null;
   const c = p.map((x) => Math.floor(x / CELL));
@@ -387,6 +469,7 @@ function softWeights(part, i) {
       for (let k = 0; k < list.length; k += 4) {
         const bone = list[k + 3];
         if (side && boneSide[bone] && boneSide[bone] !== side) continue;
+        if (allowed && !allowed.has(boneGroup[bone])) continue;
         const d = (list[k] - p[0]) ** 2 + (list[k + 1] - p[1]) ** 2 + (list[k + 2] - p[2]) ** 2;
         if (d < (nearest.get(bone) ?? Infinity)) nearest.set(bone, d);
       }
@@ -395,10 +478,13 @@ function softWeights(part, i) {
     const sure = [...nearest.values()].filter((d) => d <= ((ring - 1) * CELL) ** 2).length;
     if (sure >= NEAREST) break;
   }
-  boneDistance = nearest.size ? Math.sqrt(Math.min(...nearest.values())) : 0;
-  if (!nearest.size) return [seg.chest, seg.chest, 1];
+  const byDistance = [...nearest].sort((a, b) => a[1] - b[1]);
+  alongFinger = false;
+  const usable = byDistance;
+  boneDistance = usable.length ? Math.sqrt(usable[0][1]) : 0;
+  if (!usable.length) return [seg.chest, seg.chest, 1];
   const tally = new Map();
-  for (const [bone, d] of [...nearest].sort((a, b) => a[1] - b[1]).slice(0, NEAREST)) {
+  for (const [bone, d] of usable.slice(0, NEAREST)) {
     const pull = 1 / (d + 4) ** 2; // falls off with the fourth power of distance
     const [a, b, w] = boneRig[bone];
     tally.set(a, (tally.get(a) ?? 0) + pull * w);
@@ -409,10 +495,11 @@ function softWeights(part, i) {
   return [first[0], second[0], first[1] / (first[1] + second[1])];
 }
 indexBones();
+boneRig.forEach((rig, bone) => (boneGroup[bone] = groupOf(rig[2] >= 0.5 ? rig[0] : rig[1])));
 
 // ---------- Pack ----------
 
-const HEAD_PARTS = /head|face|facial|scalp|ocul|oris|nasi|nasalis|labii|anguli|mentalis|risorius|zygomaticus|buccinator|masseter|temporalis|pterygoid|frontalis|occipitofrontalis|auricular|procerus|corrugator|platysma|temporoparietalis|tongue|gloss|palat|pharyn/;
+const HEAD_PARTS = /face|facial|scalp|ocul|\boris\b|\bnasi\b|nasalis|labii|anguli|mentalis|risorius|zygomaticus|buccinator|masseter|temporalis|pterygoid|frontalis|occipitofrontalis|auricular|procerus|corrugator|platysma|temporoparietalis|tongue|gloss|palat|pharyn/;
 let min = [Infinity, Infinity, Infinity];
 let max = [-Infinity, -Infinity, -Infinity];
 for (const part of parts) {
@@ -452,16 +539,26 @@ for (const part of parts.sort((a, b) => a.name.localeCompare(b.name))) {
   const skin = new Uint8Array(n * 3);
   const tally = new Map();
   let depth = 0;
+  const allowed = rigid ? null : allowedFor(part);
+  const cut = new Set(); // vertices beyond the knuckles
   for (let i = 0; i < n; i++) {
-    const [a, b, w] = rigid ?? softWeights(part, i);
+    const [a, b, w] = rigid ?? softWeights(part, i, allowed);
     if (!rigid) depth += boneDistance / n;
+    if (!rigid && alongFinger) cut.add(i);
     skin.set([a, b, Math.round(w * 255)], i * 3);
     tally.set(a, (tally.get(a) ?? 0) + w);
     tally.set(b, (tally.get(b) ?? 0) + 1 - w);
   }
   const main = SEGMENTS[[...tally].sort((x, y) => y[1] - x[1])[0][0]].name;
   const region = HEAD_PARTS.test(part.name) || /head|jaw/.test(main) ? 'face'
-    : /arm|hand/.test(main) ? 'arms' : /thigh|shank|foot/.test(main) ? 'legs' : 'torso';
+    : /arm|radius|hand|thumb|index|middle|ring|little/.test(main) ? 'arms' : /thigh|shank|foot|toes/.test(main) ? 'legs' : 'torso';
+  if (cut.size) {
+    const kept = [];
+    for (let i = 0; i < part.tri.length; i += 3) {
+      if (!cut.has(part.tri[i]) && !cut.has(part.tri[i + 1]) && !cut.has(part.tri[i + 2])) kept.push(part.tri[i], part.tri[i + 1], part.tri[i + 2]);
+    }
+    part.tri = kept;
+  }
   const indices = n > 65535 ? new Uint32Array(part.tri.length) : new Uint16Array(part.tri.length);
   for (let i = 0; i < part.tri.length; i++) indices[i] = part.tri[i] - (i ? part.tri[i - 1] : 0);
   index.push({
@@ -484,7 +581,7 @@ writeFileSync(join(OUT, 'anatomy.json'), JSON.stringify({
   encoding: 'positions and indices are running differences',
   units: 'mm', axes: '+X subject left, -Y forward, +Z up',
   min: round(min), max: round(max),
-  segments: SEGMENTS.map((s) => ({ name: s.name, parent: s.parent, a: round(s.a), b: round(s.b) })),
+  segments: SEGMENTS.map((s) => ({ name: s.name, parent: s.parent, joint: s.joint, pivot: round(s.pivot ?? s.a), a: round(s.a), b: round(s.b) })),
   joints, parts: index,
 }));
 
@@ -503,3 +600,12 @@ for (const p of index) kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
 console.log(`parts: ${index.length}`, kinds);
 console.log(`triangles: ${totalTris} (from ${totalRaw}), binary ${(offset / 1e6).toFixed(2)} MB`);
 if (unplaced.length) console.log(`placed by distance rather than by name (${unplaced.length}):`, unplaced.join('; '));
+
+// The topology, for the record
+const printTree = (name, indent) => {
+  const s = SEGMENTS.find((x) => x.name === name);
+  if (!name.startsWith('right ')) console.log(`${indent}${name}  ← ${s.joint} at [${round(s.pivot ?? s.a).map((x) => Math.round(x)).join(', ')}]`);
+  for (const child of SEGMENTS.filter((x) => x.parent === name)) printTree(child.name, indent + '  ');
+};
+console.log('skeleton (left side shown; the right mirrors it):');
+printTree('pelvis', '  ');

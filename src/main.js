@@ -14,6 +14,7 @@ const FACE_MODEL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
 const video = $('video');
+const thumb = $('thumb');
 const canvas = $('overlay');
 const ctx = canvas.getContext('2d');
 const statusEl = $('status');
@@ -86,7 +87,7 @@ async function createTask(pick, modelAssetPath, extra) {
 const detectors = { pose: null, hands: null, face: null };
 const loading = { pose: null, hands: null, face: null };
 const loaders = {
-  pose: () => createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1 }),
+  pose: () => createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1, outputSegmentationMasks: true }),
   hands: () => createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
   face: () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
 };
@@ -111,6 +112,8 @@ function ensureDetector(region) {
 function stopCamera() {
   video.srcObject?.getTracks().forEach((t) => t.stop());
   video.srcObject = null;
+  thumb.srcObject = null;
+  thumb.hidden = true;
 }
 
 async function startCamera() {
@@ -127,6 +130,11 @@ async function startCamera() {
     await video.play();
     setStageSize(video.videoWidth, video.videoHeight);
     stage.classList.toggle('mirror', facing === 'user');
+    // the plain camera picture, small, in the corner
+    thumb.srcObject = stream;
+    thumb.classList.toggle('mirror', facing === 'user');
+    thumb.hidden = false;
+    thumb.play().catch(() => {});
     lastVideoTime = -1;
     lastResult = {};
     mode = 'camera';
@@ -149,19 +157,27 @@ function startDemo() {
   setStatus('');
 }
 
+let maskTurn = 0;
 function detect(now) {
   const want = regions();
   const out = {};
   if (want.arms || want.torso || want.legs || want.face) {
-    if (detectors.pose) out.pose = detectors.pose.detectForVideo(video, now).landmarks[0] ?? null;
-    else ensureDetector('pose');
+    if (detectors.pose) {
+      const result = detectors.pose.detectForVideo(video, now);
+      out.pose = result.landmarks[0] ?? null;
+      // The person's silhouette, used to fit the limbs' thickness. Builds change slowly, so it is only
+      // read back from the GPU a couple of times a second.
+      const mask = result.segmentationMasks?.[0];
+      if (mask) {
+        if (out.pose && maskTurn++ % 12 === 0) out.mask = { data: mask.getAsFloat32Array().slice(), width: mask.width, height: mask.height };
+        mask.close();
+      }
+    } else ensureDetector('pose');
   }
   if (want.arms) {
     if (detectors.hands) {
       const hands = detectors.hands.detectForVideo(video, now);
       out.hands = hands.landmarks;
-      // The hand model labels handedness as if the image were mirrored; ours is not, so swap
-      out.handSides = (hands.handedness ?? []).map((h) => (h[0]?.categoryName === 'Left' ? 'right' : 'left'));
     } else ensureDetector('hands');
   }
   if (want.face) {
@@ -197,7 +213,7 @@ btnPause.addEventListener('click', () => setPaused(!paused));
 // The anatomy goes on the WebGL canvas; the 2D canvas above it only carries the landmark dots
 function draw(input, now) {
   const opts = options();
-  renderer.render(canvas.width, canvas.height, input, opts, now / 1000);
+  renderer.render(canvas.width, canvas.height, input, opts, now / 1000, paused);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!opts.points) return;
   const dots = (list, colour, r) => {
@@ -366,8 +382,12 @@ function cycleAlpha() {
 }
 alphaBtn.addEventListener('click', cycleAlpha);
 alphaInput.addEventListener('input', syncAlphaLabel);
+// The system's screenshot shortcuts (Cmd+Shift+4 then Space on a Mac, Win+Shift+S) end with plain keys that
+// still reach the page, so for a few seconds after the Cmd/Win key goes down the page's own keys stand aside.
+let systemKeyAt = -Infinity;
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Meta' || e.key === 'OS') systemKeyAt = performance.now();
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || performance.now() - systemKeyAt < 8000) return;
   if (e.key.toLowerCase() === 'm') cycleAlpha();
   // Space pauses, unless it is being used to press a button or tick a box
   if (e.key === ' ' && !e.target.closest?.('button, input, select, summary, a')) {

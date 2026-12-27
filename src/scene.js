@@ -31,6 +31,113 @@ function shadeOf(text) {
   return 0.86 + ((h % 1000) / 1000) * 0.28;
 }
 
+// Per-vertex data that lets a muscle change shape as it works.
+//   belly: how far (mm) the vertex moves outward along its normal at full contraction — most at the middle
+//          of the muscle's length, nothing toward its ends (where the tendons are), in proportion to the muscle's thickness
+//   pull:  for the muscles of the face, which do not cross a joint and so are not shortened by the rig: the
+//          vector that takes the vertex toward the muscle's fixed end at full contraction (a ring-shaped
+//          muscle tightens toward its centre instead)
+function shapeData(part, mouth) {
+  const n = part.vertices;
+  const pos = part.positions;
+  const centre = [0, 0, 0];
+  for (let i = 0; i < n * 3; i++) centre[i % 3] += pos[i] / n;
+  // Long axis: power iteration on the covariance of the vertices
+  let axis = [0.3, 0.2, 1];
+  for (let round = 0; round < 12; round++) {
+    const next = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const d = [pos[i * 3] - centre[0], pos[i * 3 + 1] - centre[1], pos[i * 3 + 2] - centre[2]];
+      const along = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+      next[0] += d[0] * along;
+      next[1] += d[1] * along;
+      next[2] += d[2] * along;
+    }
+    const l = Math.hypot(...next) || 1;
+    axis = next.map((x) => x / l);
+  }
+  const along = new Float32Array(n);
+  let lo = Infinity;
+  let hi = -Infinity;
+  let thickness = 0;
+  for (let i = 0; i < n; i++) {
+    const d = [pos[i * 3] - centre[0], pos[i * 3 + 1] - centre[1], pos[i * 3 + 2] - centre[2]];
+    along[i] = d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+    lo = Math.min(lo, along[i]);
+    hi = Math.max(hi, along[i]);
+    thickness += Math.hypot(d[0] - axis[0] * along[i], d[1] - axis[1] * along[i], d[2] - axis[2] * along[i]) / n;
+  }
+  const length = hi - lo || 1;
+  const belly = new Float32Array(n);
+  for (let i = 0; i < n; i++) belly[i] = Math.sin((Math.PI * (along[i] - lo)) / length) ** 4 * Math.min(thickness, 30) * 0.3;
+  const pull = new Float32Array(n * 3);
+  if (part.region === 'face' && !/platysma|sternocleidomastoid|hyoid|scalen|longus|capitis|digastric|masseter|temporalis|pterygoid/.test(part.name)) {
+    if (/orbicularis/.test(part.name)) {
+      for (let i = 0; i < n * 3; i++) pull[i] = (centre[i % 3] - pos[i]) * 0.22;
+    } else {
+      // The fixed end is the one farther from the mouth: these muscles run from bone to the lips and skin
+      const end = (sign) => centre.map((c, k) => c + axis[k] * sign * length * 0.5);
+      const distance = (p) => Math.hypot(p[0] - mouth[0], p[1] - mouth[1], p[2] - mouth[2]);
+      const sign = distance(end(1)) > distance(end(-1)) ? 1 : -1;
+      for (let i = 0; i < n; i++) {
+        const fromFixed = sign > 0 ? (hi - along[i]) / length : (along[i] - lo) / length; // 0 at the fixed end
+        for (let k = 0; k < 3; k++) pull[i * 3 + k] = axis[k] * sign * fromFixed * length * 0.3;
+      }
+    }
+  }
+  return { belly, pull };
+}
+
+// Adds the shape change to a material's vertex shader; `state` is the material's own uniform
+// The muscles of expression (`face`) are also moved vertex by vertex by the face landmarks (aMove); while
+// that is happening uPull is 0, since the landmarks already say where the muscle's free end has gone.
+function addShape(material, face) {
+  material.userData.state = { value: 0 };
+  material.userData.pull = { value: 1 };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uState = material.userData.state;
+    shader.uniforms.uPull = material.userData.pull;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uState;\nuniform float uPull;\nattribute float aBelly;\nattribute vec3 aPull;${face ? '\nattribute vec3 aMove;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normal * aBelly * (uState > 0.0 ? uState : uState * 0.4) + aPull * max(uState, 0.0) * uPull${face ? ' + aMove' : ''};`);
+  };
+  material.customProgramCacheKey = () => (face ? 'shape-face' : 'shape');
+}
+
+// Muscles and soft parts that lie under the skin of the face and move with it
+const EXPRESSION = /orbicularis|zygomaticus|levator labii|levator anguli|depressor|risorius|mentalis|buccinator|frontalis|corrugator|procerus|nasalis/;
+
+// Spreads the landmarks' displacements over a mesh: each vertex takes those of the landmarks near it,
+// nearer ones counting for more, and nothing where no landmark is near.
+function spreadField(field, positions, out) {
+  const n = out.length / 3;
+  const { count, points, moves } = field;
+  for (let i = 0; i < n; i++) {
+    const x = positions[i * 3];
+    const y = positions[i * 3 + 1];
+    const z = positions[i * 3 + 2];
+    let total = 0.3; // the pull of staying put
+    let mx = 0;
+    let my = 0;
+    let mz = 0;
+    for (let c = 0; c < count; c++) {
+      const dx = x - points[c * 3];
+      const dy = y - points[c * 3 + 1];
+      const dz = z - points[c * 3 + 2];
+      const d2 = dx * dx + dy * dy * 0.35 + dz * dz; // depth counts for less: the skin lies in front of the muscle
+      if (d2 > 1600) continue;
+      const weight = Math.exp(-d2 / 260);
+      total += weight;
+      mx += weight * moves[c * 3];
+      my += weight * moves[c * 3 + 1];
+      mz += weight * moves[c * 3 + 2];
+    }
+    out[i * 3] = mx / total;
+    out[i * 3 + 1] = my / total;
+    out[i * 3 + 2] = mz / total;
+  }
+}
+
 export function createRenderer(glCanvas) {
   const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, premultipliedAlpha: false });
   renderer.setClearColor(0x000000, 0);
@@ -67,6 +174,8 @@ export function createRenderer(glCanvas) {
       return b;
     });
     skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+    // roughly between the lips: a little above the chin, on the midline
+    const mouth = [0, meta.joints.head.chin[1], meta.joints.head.chin[2] + 28];
     meshes = parts.map((part, i) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
@@ -78,8 +187,24 @@ export function createRenderer(glCanvas) {
       // Only the outside of each part is drawn: the insides of layers lying on one another would otherwise
       // show through as dark speckles
       const material = new THREE.MeshLambertMaterial({ side: THREE.FrontSide });
-      const pickMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(i + 1) });
+      const pickMaterial = new THREE.MeshBasicMaterial({
+        // the part's number, written into the colour as it is (no colour-space conversion on the way)
+        color: new THREE.Color().setRGB((((i + 1) >> 16) & 255) / 255, (((i + 1) >> 8) & 255) / 255, ((i + 1) & 255) / 255, THREE.LinearSRGBColorSpace),
+      });
       if (soft) {
+        const { belly, pull } = shapeData(part, mouth);
+        geometry.setAttribute('aBelly', new THREE.BufferAttribute(belly, 1));
+        geometry.setAttribute('aPull', new THREE.BufferAttribute(pull, 3));
+        const face = part.region === 'face' && EXPRESSION.test(part.name);
+        if (face) {
+          const move = new THREE.BufferAttribute(new Float32Array(part.vertices * 3), 3);
+          move.setUsage(THREE.DynamicDrawUsage);
+          geometry.setAttribute('aMove', move);
+        }
+        addShape(material, face);
+        addShape(pickMaterial, face);
+        pickMaterial.userData.state = material.userData.state;
+        pickMaterial.userData.pull = material.userData.pull;
         // Layers that lie on one another fight over the same pixels; nudging the more superficial muscle
         // toward the eye (by up to a few millimetres' worth of depth) settles it the way anatomy would
         material.polygonOffset = true;
@@ -115,8 +240,9 @@ export function createRenderer(glCanvas) {
   const BASE = { bone: BONE, tooth: TOOTH, cartilage: CARTILAGE, ligament: LIGAMENT, muscle: MUSCLE };
   const scratch = new THREE.Color();
 
-  // input: { pose, hands, handSides, blend }; opts as before. Returns the solved rig (or null).
-  function render(w, h, input, opts, seconds) {
+  // input: { pose, hands, face, blend }; opts as before. Returns the solved rig (or null).
+  // frozen: keep the pose solved last time (the picture is paused), so nothing drifts.
+  function render(w, h, input, opts, seconds, frozen = false) {
     if (!rig) return null;
     if (size[0] !== w || size[1] !== h) {
       size = [w, h];
@@ -125,7 +251,7 @@ export function createRenderer(glCanvas) {
       camera.top = h;
       camera.updateProjectionMatrix();
     }
-    const solved = input.pose ? rig.solve(input.pose, input.hands, input.handSides, input.blend, w, h, seconds) : null;
+    const solved = frozen && lastSolve ? lastSolve : input.pose ? rig.solve(input, w, h, seconds) : null;
     lastSolve = solved;
     if (solved) {
       // A segment the picture has no landmarks for borrows its parent's matrix, so it stays attached
@@ -151,6 +277,16 @@ export function createRenderer(glCanvas) {
       const m = item.material;
       if (item.kind === 'muscle') {
         const s = muscleState(item.base, item.side, solved, input.blend);
+        m.userData.state.value = s;
+        const move = item.mesh.geometry.getAttribute('aMove');
+        if (move && !frozen) {
+          const field = solved.faceField;
+          m.userData.pull.value = field ? 0 : 1;
+          if (field) spreadField(field, item.part.positions, move.array);
+          else if (item.moved) move.array.fill(0);
+          if (field || item.moved) move.needsUpdate = true;
+          item.moved = !!field;
+        }
         scratch.copy(MUSCLE).multiplyScalar(item.shade);
         if (s > 0) scratch.lerp(CONTRACTED, Math.min(1, s));
         else if (s < 0) scratch.lerp(STRETCHED, Math.min(1, -s));

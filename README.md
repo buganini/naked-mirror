@@ -10,18 +10,28 @@ Camera frames and detection results never leave the page. All processing runs in
 
 ## Features
 
-- **A real anatomical model** — 715 separate parts from the BodyParts3D atlas: 207 bones, 41 cartilages and intervertebral discs, 28 teeth, 425 muscles (deep layers included, each head of a muscle its own part) and a few tendons, ligaments and membranes.
+- **A real anatomical model** — 715 separate parts from the BodyParts3D atlas: 203 bones, 41 cartilages and intervertebral discs, 28 teeth, 422 muscles (deep layers included, each head of a muscle its own part) and 21 tendons, ligaments and membranes.
 - **Posed in 3D from the camera** — every limb segment gets its full 3D orientation from the pose landmarks: how far it leans toward or away from the camera is worked out from how much shorter than its real length it looks, and its twist from the next joint along (the forearm for the upper arm, the knuckles for the forearm, the foot for the shank). Muscles therefore stay on their own side of the bone: the biceps is always in front of the humerus, the triceps behind.
-- **Fingers** — with the hand model running, each phalanx follows its own landmarks, so a fist is a fist.
+- **Fingers** — with the hand model running, each phalanx turns about the head of the bone before it and follows its own landmarks, so a fist is a fist; the long tendons bend through the knuckles with the finger they run along. Hands are matched to arms by where they are, not by the hand model's left/right label.
+- **A forearm that turns the way a forearm does** — the elbow is a hinge, so the ulna keeps the upper arm's axis; turning the palm over is the radius rolling round the ulna (about the line from the head of the radius to the head of the ulna), taking the hand and the muscles that lie on it along.
+- **One skeleton, real joints** — the rig is a tree rooted at the pelvis (`pelvis → waist → chest → neck → head → jaw`, `chest → shoulder girdle → upper arm → forearm → radius → hand → fingers`, `pelvis → thigh → shank → foot → toes`), and every segment turns about the centre of its real joint, found from the bones: the ball of the humerus and of the femur, the condyles at elbow and knee, the head of the capitate, the dome of the talus, the condyles of the jaw. The build prints the tree with every pivot.
+- **Landmarks the skeleton will not believe are corrected** — a bone cannot stretch past 1.6 times its length, the head cannot tilt or turn further than a neck allows nor leave the end of the neck, hips guessed from outside the picture are ignored, and the body cannot be much bigger than the face says it is.
+- **A spine with joints** — pelvis and ribcage are rigid blocks; the lower back and the neck are segments of their own that bridge them, with each vertebra shared between its neighbours. A trunk that looks shorter than it is is bending toward the camera, and the lower back takes up the curve.
+- **Shoulder girdle** — collarbone and shoulder blade swing about the breastbone to follow each shoulder: a shrug, a reach, an arm overhead.
+- **Head and jaw from the face** — with the face model running, the skull is placed, sized and turned by points fixed to it (forehead, bridge and base of the nose, the sides of the face); otherwise by the pose model's ears and nose. The jaw is solved in the skull's own coordinates: it opens by the gap between the lips, slides sideways with the chin against the face's midline, and juts forward with the face model's score for that. The hyoid and larynx hang on the neck.
+- **Toes** — when the heel lifts, the toes bend at the ball of the foot and stay flat.
+- **Muscles change shape** — a shortening muscle swells at its belly and a stretched one thins. The muscles of expression are moved by the face itself: some fifty landmarks on the lips, brows, eyelids and cheeks are compared with where they rest in a neutral face (learnt while the face is still), and each muscle vertex takes the displacement of the landmarks near it. No bone moves for an expression.
+- **Fitted to you** — every segment is stretched to the length the picture shows, and the thickness of the upper arms, forearms, thighs and shanks is measured on your silhouette (the pose model's segmentation mask) whenever a limb is seen clear of the body.
 - **Muscles follow the bones** — every vertex of a muscle is tied to the bones nearest to it in the atlas, so a belly stays wrapped round its bone, its far end goes with the bone it inserts on, and the part crossing the joint blends between the two. The vertebrae of the neck and lower back are shared between the segments above and below, so the spine bends rather than hinging.
 - **Arms stay out of the body** — a hand or forearm that the depth estimate would put inside the trunk is moved toward the camera until it is clear.
 - **Turn the view** — drag to walk around the body and see it from the side or the back (the picture behind is dimmed while it no longer lines up); *Front view* snaps back to the camera's view.
-- **Muscle state colouring** — a muscle shifts toward red as it shortens and toward blue as it is stretched. Limb states come from joint angles; jaw and face states from the face model's blendshape scores.
+- **Muscle state colouring** — a muscle shifts toward red as it shortens and toward blue as it is stretched. Limb and trunk states come from joint angles (elbow, shoulder, hip, knee, ankle, grip, forward bend); jaw and face states from the face model's blendshape scores.
 - **Hover and select** — hover a part to see its name; click it to keep it highlighted (click again or click empty space to clear). The tooltip's second line says what the part is — bone, cartilage, tooth, ligament/tendon, or skeletal muscle with its fibre arrangement where that is clear-cut.
 - **Secondary language** — names are in English, with a second language in brackets after them, for example `Long head of biceps brachii · left (左肱二頭肌長頭)`. It is picked from the browser's language and can be changed or turned off. Traditional Chinese (zh-TW) is the only one so far.
 - **Regions** — choose any combination of *Arms & hands*, *Torso*, *Legs & feet* and *Face*.
 - **Layers** — toggle video, bones, cartilage, muscles, ligaments & tendons, and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
-- **Pause** — the Pause button (or Space) freezes the camera frame or the demo so the body can be turned and its parts hovered without holding still.
+- **Camera thumbnail** — the untouched camera picture stays in the bottom-right corner, so the model can be compared with it even when the view is turned.
+- **Pause** — the Pause button (or Space) freezes the camera frame or the demo, and the pose with it, so the body can be turned and its parts hovered without holding still.
 - Switch between front and rear cameras. The page opens on a synthetic demo animation, so it can be explored without a camera.
 
 ## Anatomy data
@@ -59,8 +69,8 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model
-- `src/rig.js` — pose and hand landmarks → one 3D transform per rig segment (limb depth, twist, fingers, trunk collision, smoothing)
-- `src/scene.js` — three.js drawing, view turning, picking, highlights
+- `src/rig.js` — pose, hand and face landmarks → one 3D transform per rig segment (limb depth and twist, spine, shoulder girdle, fingers, toes, head, trunk collision, girth fitting, smoothing)
+- `src/scene.js` — three.js drawing, muscle shape change, view turning, picking, highlights
 - `src/muscles.js` — shortened/stretched state per muscle from joint angles and blendshapes
 - `src/main.js` — camera, detection models, controls, hover/selection
 - `src/demo.js` — synthetic landmarks for the demo animation
@@ -68,10 +78,11 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 
 ## Limitations
 
-- The model is one person's body (the atlas's), scaled to yours segment by segment; it does not take your build, and muscles do not bulge or thin as they work.
+- The model is one person's body (the atlas's), scaled to yours segment by segment. Limb thickness is fitted to the silhouette but trunk depth and the build of individual muscles are not; the swelling of a working muscle is a fixed proportion of its size.
 - Depth comes from a single camera: a limb pointing straight at the lens, or a segment much shorter or longer than the atlas's proportions, is placed approximately, and which way a foreshortened limb leans relies on the pose model's rough depth. The overlay has no perspective, so feet seen from above look tipped downward.
-- The trunk is two rigid blocks (chest and pelvis) with the lower back blended between them; it follows a sideways lean and a twist of shoulders against hips, but bending forward only shows as a shorter trunk. The shoulder blades and collarbones do not glide: they move with the chest.
-- The head is turned by the ears and nose of the pose model; expressions change muscle colours but do not deform the face, apart from the jaw opening.
+- The pose model gives no landmarks along the spine, so its curve is inferred from the shoulders, hips and head: the ribcage itself does not flex, and a forward bend cannot be told from a backward one unless the pose model's depth says so clearly. The shoulder blade follows the shoulder joint but does not rotate on the ribcage on its own.
+- The muscles of expression follow the skin landmarks over them, in the plane of the face only (the landmarks' depth is too coarse to push a muscle inward). The neutral face is learnt as you go, so the first seconds, or a held expression, can read as neutral. The toes move together, not one by one, and only in response to a raised heel.
+- Pronation is measured from the knuckle line, so it needs the hand model (or the pose model's rougher knuckles) to see the hand.
 - Muscle state is inferred from posture (shortened vs lengthened) for the main movers only, not measured: an isometric contraction looks the same as a relaxed muscle.
 - The atlas has very few ligaments and tendons, so that layer is sparse.
 - When the hips are out of frame the pelvis is assumed to sit level below the shoulders, and the legs hang straight from it.

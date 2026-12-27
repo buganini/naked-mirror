@@ -129,7 +129,7 @@ export function demoFrame(t) {
   // The hips lead, the chest follows a little later and the head later still, so the body ripples
   const late = (d) => Math.sin(Math.PI * (b - d));
 
-  const hips = { x: 640 + 30 * sway, y: 470 + 16 * bounce, z: 0 };
+  const hips = { x: 640 + 30 * sway, y: 454 + 16 * bounce, z: 0 };
   const chest = { x: 640 + 10 * late(0.18), y: hips.y - LEN.torso, z: 0 };
   const tilt = 12 * late(0.1);
 
@@ -187,5 +187,5 @@ export function demoFrame(t) {
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const { face, blend } = synthFace(t, head.x - 640, head.y - 95);
-  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend, handSides: ['left', 'right'] };
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
 }

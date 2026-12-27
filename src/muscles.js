@@ -18,13 +18,24 @@ const RULES = [
   // Knee
   [/rectus femoris|vastus/, (a) => -toward(a.knee, 0.4, 2.2)],
   [/biceps femoris|semitendinosus|semimembranosus|popliteus/, (a) => toward(a.knee, 0.4, 2.2) - toward(a.hip, 0.3, 1.6) * 0.7],
-  [/gastrocnemius/, (a) => toward(a.knee, 0.4, 2.2) * 0.5],
+  [/gastrocnemius/, (a) => Math.max(toward(a.knee, 0.4, 2.2) * 0.5, toward(a.ankle, 1.75, 2.6))],
   // Hip
   [/iliacus|psoas|sartorius|tensor fasciae latae|pectineus/, (a) => toward(a.hip, 0.2, 1.5)],
   [/gluteus maximus/, (a) => -toward(a.hip, 0.2, 1.5)],
+  // Ankle: a right angle standing, wider as the foot points
+  [/soleus|plantaris|tibialis posterior|fibularis (longus|brevis)|flexor (digitorum|hallucis) longus/, (a) => toward(a.ankle, 1.75, 2.6)],
+  [/tibialis anterior|extensor (digitorum|hallucis) longus|fibularis tertius/, (a) => -toward(a.ankle, 1.75, 2.6)],
+  // Grip: the fingers curling
+  [/flexor digitorum (superficialis|profundus)|flexor pollicis|lumbrical|palmar inteross|opponens|adductor pollicis/, (a) => toward(a.grip, 0.4, 2.4)],
+  [/extensor (digitorum$|indicis|digiti minimi|pollicis)/, (a) => -toward(a.grip, 0.4, 2.4)],
+  // Trunk: bending forward shortens the front and stretches the back
+  [/rectus abdominis|pyramidalis/, (a, b, r) => toward(r.flex, 0.05, 0.7)],
+  [/iliocostalis|longissimus thoracis|spinalis thoracis|multifidus|quadratus lumborum/, (a, b, r) => -toward(r.flex, 0.05, 0.7)],
   // Jaw
-  [/masseter|temporalis|medial pterygoid/, (a, b, r) => -clamp((r.jaw ?? 0) / 0.42, 0, 1)],
-  [/digastric|lateral pterygoid|mylohyoid|geniohyoid/, (a, b, r) => clamp((r.jaw ?? 0) / 0.42, 0, 1)],
+  [/masseter|temporalis|medial pterygoid/, (a, b, r) => -clamp((r.jaw ?? 0) / 0.5, 0, 1)],
+  // the lateral pterygoid of one side pulls the jaw toward the other
+  [/lateral pterygoid/, (a, b, r, s) => Math.max(clamp((r.jaw ?? 0) / 0.5, 0, 1), (s === 'Left' ? -1 : 1) * (r.jawSide ?? 0), b.jawForward ?? 0)],
+  [/digastric|mylohyoid|geniohyoid/, (a, b, r) => clamp((r.jaw ?? 0) / 0.5, 0, 1)],
   // Face, from the face model's blendshape scores
   [/zygomaticus|risorius|levator anguli oris/, (a, b, r, s) => (b[`mouthSmile${s}`] ?? 0) * 1.2],
   [/depressor anguli oris/, (a, b, r, s) => (b[`mouthFrown${s}`] ?? 0) * 1.5 - (b[`mouthSmile${s}`] ?? 0) * 0.6],
@@ -45,7 +56,7 @@ export function muscleState(base, side, rig, blend) {
   if (!cache.has(base)) cache.set(base, RULES.find(([pattern]) => pattern.test(base))?.[1] ?? null);
   const rule = cache.get(base);
   if (!rule || !rig) return 0;
-  const angles = side ? { elbow: rig.angles[`${side} elbow`], shoulder: rig.angles[`${side} shoulder`], knee: rig.angles[`${side} knee`], hip: rig.angles[`${side} hip`] } : {};
+  const angles = side ? { elbow: rig.angles[`${side} elbow`], shoulder: rig.angles[`${side} shoulder`], knee: rig.angles[`${side} knee`], hip: rig.angles[`${side} hip`], ankle: rig.angles[`${side} ankle`], grip: rig.angles[`${side} grip`] } : {};
   const s = rule(angles, blend ?? {}, rig.angles, side === 'left' ? 'Left' : 'Right');
   return clamp(s || 0, -1, 1);
 }

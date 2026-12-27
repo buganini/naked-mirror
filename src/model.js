@@ -5,15 +5,17 @@
 // files unchanged (a re-bundling CDN paired the module with the wrong .wasm). The package's internal "#resolver"
 // import is pointed at its browser build by the import map in index.html.
 const DECOMPRESS_URL = 'https://cdn.jsdelivr.net/npm/compress-utils@0.12.4/dist/algorithms/zstd/decompress/index.js';
+// Always revalidated: a rebuilt model must not be mixed with a cached half of the previous one
+const FRESH = { cache: 'no-cache' };
 const version = new URL(import.meta.url).search; // "?v=<commit>" on the deployed site, so models are never stale
 
 async function fetchBinary(base) {
-  const packed = await fetch(`${base}anatomy.bin.zst${version}`);
+  const packed = await fetch(`${base}anatomy.bin.zst${version}`, FRESH);
   if (packed.ok) {
     const { decompress } = await import(DECOMPRESS_URL);
     return decompress(new Uint8Array(await packed.arrayBuffer()));
   }
-  const plain = await fetch(`${base}anatomy.bin${version}`);
+  const plain = await fetch(`${base}anatomy.bin${version}`, FRESH);
   if (!plain.ok) throw new Error('anatomy model not found — run `node tools/build-models.mjs` first');
   return new Uint8Array(await plain.arrayBuffer());
 }
@@ -21,7 +23,7 @@ async function fetchBinary(base) {
 // Returns { meta, parts: [{ ...index entry, positions: Float32Array (mm), indices, skinIndex, skinWeight }] }
 export async function loadAnatomy(base = 'models/') {
   const [meta, bytes] = await Promise.all([
-    fetch(`${base}anatomy.json${version}`).then((r) => {
+    fetch(`${base}anatomy.json${version}`, FRESH).then((r) => {
       if (!r.ok) throw new Error('anatomy model not found — run `node tools/build-models.mjs` first');
       return r.json();
     }),

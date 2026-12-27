@@ -83,16 +83,72 @@ const POSE = {
 const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['little', 17]];
 const apply = (m, p) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
 
+// Typical width (mm) of each limb segment at its middle, skin included, for a body of the atlas's size
+const GIRTH = { 'upper arm': 100, forearm: 85, thigh: 170, shank: 115 };
+
+// Face landmarks that sit over the muscles of expression: [landmark, how much it rides on the jaw]
+const FACE_CONTROLS = [
+  // lips: upper, corners, lower
+  [0, 0], [37, 0], [267, 0], [39, 0], [269, 0], [61, 0.5], [291, 0.5], [17, 1], [84, 1], [314, 1], [181, 1], [405, 1],
+  // below the lower lip and on the chin
+  [18, 1], [200, 1], [152, 1],
+  // brows
+  [70, 0], [63, 0], [105, 0], [66, 0], [107, 0], [300, 0], [293, 0], [334, 0], [296, 0], [336, 0], [9, 0],
+  // eyelids: upper, lower, corners
+  [159, 0], [160, 0], [158, 0], [145, 0], [144, 0], [153, 0], [33, 0], [133, 0],
+  [386, 0], [385, 0], [387, 0], [374, 0], [373, 0], [380, 0], [263, 0], [362, 0],
+  // cheeks and the sides of the nose
+  [50, 0], [280, 0], [205, 0], [425, 0], [98, 0], [327, 0], [129, 0], [358, 0],
+];
+
 export function createRig(meta) {
   const J = meta.joints;
   const segIndex = Object.fromEntries(meta.segments.map((s, i) => [s.name, i]));
   const filters = new Map();
-  const state = { scale: null, lengths: {} };
+  const state = { scale: null, lengths: {}, girth: {} };
+
+  // The soft parts of the face are moved by the landmarks on the lips, brows and eyelids. Each of those is
+  // carried into the skull's own coordinates (atlas millimetres) and compared with where it rests in a
+  // neutral face; what the jaw's own motion already accounts for is taken off, and the remainder is how far
+  // the skin there has been pulled. The scene spreads that over the muscles lying under it.
+  const rest = new Map(); // landmark → resting position in the skull
+  function faceField(head, matrix, jawMove, open, blend) {
+    const scale2 = head.along * head.along;
+    const points = new Float32Array(FACE_CONTROLS.length * 3);
+    const moves = new Float32Array(FACE_CONTROLS.length * 3);
+    // A neutral face is learnt quickly while nothing is going on in it, and very slowly otherwise
+    let busy = open > 0.04 ? 1 : 0;
+    if (blend) for (const [name, score] of Object.entries(blend)) if (!/^eyeLook|^_neutral|^jaw/.test(name)) busy = Math.max(busy, score / 0.2);
+    const rate = busy < 1 ? 0.06 : 0.0008;
+    let count = 0;
+    for (const [index, onJaw] of FACE_CONTROLS) {
+      const p = head.face.at(index);
+      if (!p) continue;
+      const d = sub(p, head.face.nasion);
+      const here = add(J.head.nasion, [0, 1, 2].map((c) => (matrix[c * 4] * d[0] + matrix[c * 4 + 1] * d[1] + matrix[c * 4 + 2] * d[2]) / scale2));
+      let home = rest.get(index);
+      if (!home) rest.set(index, (home = here));
+      else if (busy < 1 || !onJaw || open < 0.04) rest.set(index, (home = lerp(home, here, rate)));
+      // where the jaw's swing alone would have taken a point that rides on it
+      const carried = onJaw ? lerp(home, apply(jawMove, home), onJaw) : home;
+      let move = sub(here, carried);
+      const far = len(move);
+      if (far > 16) move = mul(move, 16 / far);
+      // Depth is the landmarks' weakest reading: the skin may be pushed out (pursed lips) but never in,
+      // where it would sink through the teeth and bone behind it (−Y is forward)
+      move[1] = Math.min(0, move[1]) * 0.6;
+      points.set(home, count * 3);
+      moves.set(move, count * 3);
+      count++;
+    }
+    return { count, points, moves };
+  }
   const atlasForward = [0, -1, 0];
   const atlasLeft = [1, 0, 0];
 
-  // solve(pose, hands, handSides, blend, w, h, seconds) → { matrices: number[16][] by segment index, visible: Set of segment names, angles }
-  function solve(pose, hands, handSides, blend, w, h, t) {
+  // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
+  // where the picture gives nothing to go by), angles, centre, scale }
+  function solve({ pose, hands, face, blend, mask }, w, h, t) {
     const diag = Math.hypot(w, h);
     const seen = (i) => (pose[i].visibility ?? 1) > 0.5;
     const smooth = (id, raw) => raw.map((value, k) => {
@@ -102,65 +158,114 @@ export function createRig(meta) {
       return (filters.get(key).next((value / diag) * 1000, t) * diag) / 1000;
     });
     const P = (i) => smooth(i, [pose[i].x * w, (1 - pose[i].y) * h, -(pose[i].z ?? 0) * w]);
-    const out = { matrices: meta.segments.map(() => null), visible: new Set(), angles: {} };
-    const put = (name, m) => {
-      out.matrices[segIndex[name]] = m;
-      out.visible.add(name);
-    };
+    const out = { matrices: meta.segments.map(() => null), angles: {} };
+    const put = (name, m) => (out.matrices[segIndex[name]] = m);
+    const get = (name) => out.matrices[segIndex[name]];
     if (!seen(POSE.shoulderL) || !seen(POSE.shoulderR)) return out;
 
-    const SL = P(POSE.shoulderL);
-    const SR = P(POSE.shoulderR);
-    const shoulders = mid(SL, SR);
-    const hipsSeen = seen(POSE.hipL) && seen(POSE.hipR);
+    const SL0 = P(POSE.shoulderL);
+    const SR0 = P(POSE.shoulderR);
+    // Hips count only when they are really in the picture: close to the camera the pose model still guesses
+    // them, somewhere below the frame, and a trunk built on that guess leans wildly
+    const inFrame = (i) => pose[i].y > 0 && pose[i].y < 1 && pose[i].x > -0.1 && pose[i].x < 1.1;
+    const hipsSeen = seen(POSE.hipL) && seen(POSE.hipR) && inFrame(POSE.hipL) && inFrame(POSE.hipR);
 
     // Pixels per millimetre, from the shoulder width; it only shrinks slowly, so turning side-on (which
     // narrows the shoulders in the picture) does not shrink the whole body
     const atlasShoulderWidth = len(sub(J.left.shoulder, J.right.shoulder));
-    const measured = len(sub(SL, SR)) / atlasShoulderWidth;
+    const measured = len(sub(SL0, SR0)) / atlasShoulderWidth;
     state.scale = state.scale === null ? measured : Math.max(measured, state.scale * 0.998);
+    // The face gives a second reading of the same scale that does not depend on how the shoulders are
+    // turned (its height survives a turn of the head, its width a nod). Head and body belong to one
+    // skeleton, so the body may not stay much bigger than the head says — as it would when stepping back.
+    if (face && [10, 168, 152, 234, 454].every((i) => face[i])) {
+      const px = (i) => [face[i].x * w, face[i].y * h, 0];
+      const byWidth = len(sub(px(454), px(234))) / (len(sub(J.head.earLeft, J.head.earRight)) * 1.04);
+      const byHeight = len(sub(px(168), px(152))) / (len(sub(J.head.nasion, J.head.chin)) * 1.08);
+      state.scale = Math.max(measured, Math.min(state.scale, Math.max(byWidth, byHeight) * 1.15));
+    }
     const k = state.scale;
 
-    // Trunk
+    // ---------- Trunk ----------
+    const shoulders0 = mid(SL0, SR0);
+    const atlasTorso = len(sub(J.spine.shoulders, J.spine.hips));
     let HL;
     let HR;
-    const atlasTorso = len(sub(J.spine.shoulders, J.spine.hips));
     if (hipsSeen) {
       HL = P(POSE.hipL);
       HR = P(POSE.hipR);
     } else {
       // Hips out of frame: a level pelvis straight below the shoulders
-      const hipsMid = add(shoulders, v(0, -atlasTorso * k, 0));
+      const hipsMid = [shoulders0[0], shoulders0[1] - atlasTorso * k, 0];
       const half = (len(sub(J.left.hip, J.right.hip)) * k) / 2;
-      const side = Math.sign(SL[0] - SR[0]) || 1;
+      const side = Math.sign(SL0[0] - SR0[0]) || 1;
       HL = add(hipsMid, v(side * half, 0, 0));
       HR = add(hipsMid, v(-side * half, 0, 0));
     }
-    const hips = mid(HL, HR);
+    const hips = [(HL[0] + HR[0]) / 2, (HL[1] + HR[1]) / 2, 0];
+    HL = [HL[0], HL[1], HL[2] - (HL[2] + HR[2]) / 2 + 0];
+    HR = [HR[0], HR[1], -HL[2]];
+    // The trunk leans in depth like a limb: seen shorter than it is, it must be bending toward the camera
+    // (or away, when the pose model says the shoulders are well behind the hips)
+    const facing = SL0[0] >= SR0[0] ? 1 : -1; // +1: chest toward the camera
+    const flat = [shoulders0[0] - hips[0], shoulders0[1] - hips[1], 0];
+    const seenTorso = len(flat);
+    state.lengths.torso = Math.max(clamp(seenTorso / (atlasTorso * k), 0.85, 1.4), (state.lengths.torso ?? 1) * 0.9995);
+    const trueTorso = atlasTorso * k * state.lengths.torso;
+    const back = hipsSeen && shoulders0[2] * facing < -0.12 * w;
+    const lean = !hipsSeen || seenTorso >= trueTorso ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * facing * (back ? -1 : 1);
+    const shoulders = add(hips, [flat[0], flat[1], lean]);
+    // Landmarks above the hips keep their own depth differences but ride on the leaning trunk
+    const lift = shoulders[2] - shoulders0[2];
+    const U = (i) => add(P(i), [0, 0, lift]);
+    const SL = add(SL0, [0, 0, lift]);
+    const SR = add(SR0, [0, 0, lift]);
     const spineUp = unit(sub(shoulders, hips));
-    const torsoStretch = clamp(len(sub(shoulders, hips)) / (atlasTorso * k), 0.6, 1.6);
-    const chestFrame = frame(spineUp, sub(SL, SR));
-    const pelvisFrame = frame(spineUp, sub(HL, HR));
+    // The pelvis tips less than the chest does: the lower back takes up the difference
+    const tip = Math.acos(clamp(spineUp[1], -1, 1));
+    const upright = tip < 1.2 ? 0.7 : 0;
+    const pelvisUp = unit(add(spineUp, [0, upright, 0]));
+    const chestUp = unit(sub(mul(spineUp, 2 * dot(spineUp, pelvisUp)), pelvisUp));
+    const chestFrame = frame(chestUp, sub(SL, SR));
+    const pelvisFrame = frame(pelvisUp, sub(HL, HR));
     const atlasTrunk = frame([0, 0, 1], atlasLeft);
     const chestForward = cross(chestFrame[0], chestFrame[1]);
     const pelvisForward = cross(pelvisFrame[0], pelvisFrame[1]);
-    put('chest', segmentMatrix(atlasTrunk, J.spine.shoulders, chestFrame, shoulders, k * torsoStretch, k));
-    put('pelvis', segmentMatrix(atlasTrunk, J.spine.hips, pelvisFrame, hips, k * torsoStretch, k));
+    const chest = segmentMatrix(atlasTrunk, J.spine.shoulders, chestFrame, shoulders, k, k);
+    const pelvis = segmentMatrix(atlasTrunk, J.spine.hips, pelvisFrame, hips, k, k);
+    put('chest', chest);
+    put('pelvis', pelvis);
+    // A stretch of spine between two blocks: from the top of the lower one to the bottom of the upper one
+    const bridge = (name, atlasA, atlasB, lower, upper, lateral) => {
+      const from = apply(lower, atlasA);
+      const to = apply(upper, atlasB);
+      const along = clamp(len(sub(to, from)) / len(sub(atlasB, atlasA)), 0.4 * k, 2.5 * k);
+      put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasLeft), atlasA, frame(sub(to, from), lateral), from, along, k));
+    };
+    bridge('waist', J.spine.pelvisTop, J.spine.chestBase, pelvis, chest, add(chestFrame[0], pelvisFrame[0]));
+    out.angles.flex = Math.acos(clamp(dot(chestUp, pelvisUp), -1, 1)) * Math.sign(dot(chestUp, pelvisForward) || 1);
 
     // A limb segment from scene point `from` toward landmark `to`: it keeps its true length when the
-    // picture shows it shorter (it must be leaning in depth) and stretches when the picture shows it longer
+    // picture shows it shorter (it must be leaning in depth) and stretches when the picture shows it longer.
     // People are not built like the atlas, so each segment's true length is learnt. It starts at the
     // atlas's proportion, grows at once when the picture shows it longer, and otherwise drifts down toward
     // the longest it has looked recently, never below 80%.
     // `fix(end)` may move the end in depth (to keep an arm out of the trunk, say).
     const reach = (name, from, to, atlasLength, scale, fix) => {
-      const flat = [to[0] - from[0], to[1] - from[1], 0];
-      const seenLength = len(flat);
+      let flatTo = [to[0] - from[0], to[1] - from[1], 0];
+      let seenLength = len(flatTo);
+      // A bone cannot be much longer than the skeleton allows: a landmark that would stretch it further is
+      // wrong, and is pulled back along its own direction to the longest the bone can be
+      const longest = atlasLength * scale * 1.6;
+      if (seenLength > longest) {
+        flatTo = mul(flatTo, longest / seenLength);
+        seenLength = longest;
+      }
       const ratio = clamp(seenLength / (atlasLength * scale), 0.8, 1.6);
       state.lengths[name] = Math.max(ratio, (state.lengths[name] ?? 1) * 0.9995);
       const trueLength = atlasLength * scale * state.lengths[name];
       const depth = seenLength >= trueLength ? 0 : Math.sqrt(trueLength * trueLength - seenLength * seenLength) * (to[2] >= from[2] ? 1 : -1);
-      let end = add(from, [flat[0], flat[1], depth]);
+      let end = add(from, [flatTo[0], flatTo[1], depth]);
       if (fix) end = fix(end);
       return { end, along: len(sub(end, from)) / atlasLength };
     };
@@ -168,9 +273,42 @@ export function createRig(meta) {
     // held toward the camera looks bigger than the body's scale makes it)
     const limb = (name, atlasA, atlasB, atlasRef, from, to, ref, scale = k, fix = null) => {
       const { end, along } = reach(name, from, to, len(sub(atlasB, atlasA)), scale, fix);
-      put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasRef), atlasA, frame(sub(end, from), ref), from, along, scale));
+      const kind = name.replace(/^(left|right) /, '');
+      if (mask && GIRTH[kind]) fitGirth(name, GIRTH[kind], from, end);
+      put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasRef), atlasA, frame(sub(end, from), ref), from, along, scale * (state.girth[name] ?? 1)));
       return end;
     };
+    // How thick a limb is, measured on the person's silhouette: at three places along the segment, walk
+    // out to both edges of the silhouette. A place is skipped when no edge turns up within reach — the limb
+    // is in front of the body, or of another limb — so only clean measurements count.
+    function fitGirth(name, atlasWidth, from, end) {
+      const inside = (x, y) => {
+        const mx = Math.round((x / w) * mask.width);
+        const my = Math.round((1 - y / h) * mask.height);
+        return mx >= 0 && my >= 0 && mx < mask.width && my < mask.height && mask.data[my * mask.width + mx] > 0.5;
+      };
+      const flatAxis = [end[0] - from[0], end[1] - from[1]];
+      const length = Math.hypot(...flatAxis);
+      const expected = atlasWidth * k;
+      if (length < expected * 1.2) return; // pointing at the camera: no side view to measure
+      const normal = [-flatAxis[1] / length, flatAxis[0] / length];
+      const widths = [];
+      for (const along of [0.35, 0.5, 0.65]) {
+        const p = [from[0] + flatAxis[0] * along, from[1] + flatAxis[1] * along];
+        if (!inside(p[0], p[1])) continue;
+        let total = 0;
+        for (const sign of [1, -1]) {
+          let r = 0;
+          while (r < expected && inside(p[0] + normal[0] * sign * r, p[1] + normal[1] * sign * r)) r += 1.5;
+          total = r >= expected ? NaN : total + r;
+        }
+        if (!Number.isNaN(total)) widths.push(total);
+      }
+      if (widths.length < 2) return;
+      widths.sort((a, b) => a - b);
+      const target = clamp(widths[Math.floor(widths.length / 2)] / expected, 0.7, 1.7);
+      state.girth[name] = (state.girth[name] ?? 1) + (target - (state.girth[name] ?? 1)) * 0.2;
+    }
     // Arms do not pass through the body. The trunk is taken as a rounded slab — widest at the breastbone,
     // falling away toward the sides — and a point of the arm found inside it is moved straight toward the
     // camera until it is outside, which leaves it where the picture shows it. Only when the chest faces the
@@ -195,63 +333,106 @@ export function createRig(meta) {
       const f = sub(fallback, mul(u, dot(fallback, u)));
       return add(mul(unit(p), trust), mul(unit(f), 1 - trust));
     };
+    const angle = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1));
+    const direction = (name, atlasVector) => {
+      const m = get(name);
+      return [0, 1, 2].map((r) => m[r] * atlasVector[0] + m[4 + r] * atlasVector[1] + m[8 + r] * atlasVector[2]);
+    };
+
+    // Each detected hand goes to the arm whose wrist it is nearest; the hand model's own left/right label
+    // is not used, so a mislabelled hand still lands on the right arm, the right way round
+    const handOf = {};
+    for (const hand of hands ?? []) {
+      let best = null;
+      for (const side of ['left', 'right']) {
+        const i = POSE[side === 'left' ? 'wristL' : 'wristR'];
+        if (!seen(i)) continue;
+        const d = Math.hypot(hand[0].x * w - pose[i].x * w, hand[0].y * h - pose[i].y * h);
+        if (d < 0.15 * diag && (!best || d < best.d)) best = { side, d };
+      }
+      if (best && !(handOf[best.side]?.d < best.d)) handOf[best.side] = { hand, d: best.d };
+    }
 
     for (const side of ['left', 'right']) {
       const L = side === 'left';
       const j = J[side];
       const idx = (name) => POSE[name + (L ? 'L' : 'R')];
+      const S = L ? SL : SR;
+
+      // Collarbone and shoulder blade swing about the breastbone to follow the shoulder: a shrug, a reach
+      // forward, an arm raised overhead
+      {
+        const from = apply(chest, j.collar);
+        const along = clamp(len(sub(S, from)) / len(sub(j.shoulder, j.collar)), 0.7 * k, 1.4 * k);
+        put(`${side} shoulder girdle`, segmentMatrix(frame(sub(j.shoulder, j.collar), [0, 0, 1]), j.collar, frame(sub(S, from), chestUp), from, along, k));
+      }
 
       // Arm
       if (seen(idx('elbow'))) {
-        const S = L ? SL : SR;
-        const E0 = P(idx('elbow'));
+        const E0 = U(idx('elbow'));
         const hasWrist = seen(idx('wrist'));
-        const W0 = hasWrist ? P(idx('wrist')) : null;
+        const W0 = hasWrist ? U(idx('wrist')) : null;
         // The elbow bends forward, so the forearm shows which way the front of the upper arm faces
         const upperRef = hasWrist ? across(sub(W0, E0), sub(E0, S), chestForward) : chestForward;
         const E = limb(`${side} upper arm`, j.shoulder, j.elbow, atlasForward, S, E0, upperRef, k, outOfTrunk);
         if (hasWrist) {
-          const hand = (hands ?? []).find((_, i) => handSides?.[i] === side && Math.hypot(hands[i][0].x * w - W0[0], (1 - hands[i][0].y) * h - W0[1]) < 0.12 * diag);
+          const hand = handOf[side]?.hand;
           // Knuckle points: from the hand model when it has this hand, else the pose model's rougher ones
           const H = (i) => smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, W0[2] - (hand[i].z ?? 0) * w]);
           const rough = !hand && seen(idx('index')) && seen(idx('pinky'));
           const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
           const wristTarget = [W0[0], W0[1], E[2] + (W0[2] - E0[2])];
           if (hand || rough) {
-            const index = hand ? H(5) : P(idx('index'));
-            const pinky = hand ? H(17) : P(idx('pinky'));
+            const index = hand ? H(5) : U(idx('index'));
+            const pinky = hand ? H(17) : U(idx('pinky'));
             const middle = hand ? H(9) : mid(index, pinky);
-            const Wr = limb(`${side} forearm`, j.elbow, j.wrist, atlasKnuckles, E, wristTarget, sub(index, pinky), k, outOfTrunk);
+            // The elbow is a hinge: the ulna keeps the upper arm's side-to-side axis and cannot roll.
+            // Turning the palm over is the radius rolling round the ulna, about the line from the head of
+            // the radius to the head of the ulna, and it is the radius that carries the hand.
+            const hinge = direction(`${side} upper arm`, atlasLeft);
+            const Wr = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, wristTarget, hinge, k, outOfTrunk);
+            const ulna = out.matrices[segIndex[`${side} forearm`]];
+            const axis = unit(sub(Wr, E));
+            const flatten = (d) => sub(d, mul(axis, dot(d, axis)));
+            const resting = flatten(sub(apply(ulna, j.indexKnuckle), apply(ulna, j.pinkyKnuckle)));
+            const turned = flatten(sub(index, pinky));
+            if (len(resting) > 1e-6 && len(turned) > 1e-6) {
+              const roll = Math.atan2(dot(cross(resting, turned), axis), dot(resting, turned));
+              // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
+              const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
+              const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
+              put(`${side} radius`, multiply(ulna, turnAbout(j.radialHead, atlasAxis, roll * sense)));
+              out.angles[`${side} pronation`] = roll;
+            }
             const shift = sub(Wr, W0);
             // The hand: from the wrist to the middle knuckle, sized by how big the palm looks
             const palm = sub(outOfTrunk(add(middle, shift), 30), Wr);
-            const palmScale = clamp(Math.max(len(palm) / len(sub(j.middleKnuckle, j.wrist)), len(sub(index, pinky)) / len(atlasKnuckles)), 0.7 * k, 2.2 * k);
+            const palmScale = clamp(Math.max(len(palm) / len(sub(j.middleKnuckle, j.wrist)), len(sub(index, pinky)) / len(atlasKnuckles)), 0.7 * k, 3 * k);
             const handMatrix = segmentMatrix(frame(sub(j.middleKnuckle, j.wrist), atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), Wr, palmScale, palmScale);
             put(`${side} hand`, handMatrix);
             if (hand) {
               // Fingers: each bone starts where the one before it ended and points along its landmarks
+              let curl = 0;
               for (const [finger, first] of FINGERS) {
                 let from = null;
-                for (let n = 0; n < 4; n++) {
+                for (let n = 0; n < 3; n++) {
                   const name = `${side} ${finger} ${n}`;
                   const seg = meta.segments[segIndex[name]];
-                  if (!seg) continue;
-                  const lm = first + (finger === 'thumb' ? [0, 1, null, 2][n] : n - 1);
+                  const lm = first + n; // the landmark at this bone's near end
                   from ??= apply(handMatrix, seg.a);
                   from = limb(name, seg.a, seg.b, atlasKnuckles, from, add(from, sub(H(lm + 1), H(lm))), sub(index, pinky), palmScale);
                 }
+                if (finger !== 'thumb') curl += angle(sub(H(first + 2), H(first + 1)), sub(H(first), H(0))) / 4;
               }
+              out.angles[`${side} grip`] = curl;
             }
           } else {
             // No knuckles to go by: thumb forward of the upper arm, and the hand carries on from the forearm
             limb(`${side} forearm`, j.elbow, j.wrist, atlasForward, E, wristTarget, upperRef, k, outOfTrunk);
           }
-          const upper = unit(sub(E, S));
-          const fore = out.matrices[segIndex[`${side} forearm`]];
-          const foreAxis = sub(j.wrist, j.elbow);
-          const foreScene = [0, 1, 2].map((r) => fore[r] * foreAxis[0] + fore[4 + r] * foreAxis[1] + fore[8 + r] * foreAxis[2]);
-          out.angles[`${side} elbow`] = Math.acos(clamp(dot(upper, unit(foreScene)), -1, 1));
-          out.angles[`${side} shoulder`] = Math.acos(clamp(dot(upper, mul(spineUp, -1)), -1, 1));
+          const upper = sub(E, S);
+          out.angles[`${side} elbow`] = angle(upper, direction(`${side} forearm`, sub(j.wrist, j.elbow)));
+          out.angles[`${side} shoulder`] = angle(upper, mul(chestUp, -1));
         }
       }
 
@@ -273,47 +454,140 @@ export function createRig(meta) {
           if (hasFoot) {
             const shift = sub(A, A0);
             const heel = add(heel0, shift);
-            limb(`${side} foot`, j.heel, j.toe, sub(j.ankle, j.heel), heel, add(toe0, shift), sub(A, heel));
+            const toe = limb(`${side} foot`, j.heel, j.toe, sub(j.ankle, j.heel), heel, add(toe0, shift), sub(A, heel));
+            // Toes: when the foot tips down onto its ball (a raised heel), the toes stay flat on the floor
+            const sole = unit(sub(toe, heel));
+            const tipped = clamp(Math.asin(clamp(-sole[1], -1, 1)) - 0.2, 0, 1.1);
+            put(`${side} toes`, multiply(get(`${side} foot`), turnAboutX(j.ball, -tipped)));
+            out.angles[`${side} ankle`] = angle(sub(A, K), sole); // a right angle standing, more when pointing the foot
           }
-          const thigh = unit(sub(K, Hp));
-          out.angles[`${side} knee`] = Math.acos(clamp(dot(thigh, unit(sub(A, K))), -1, 1));
-          out.angles[`${side} hip`] = Math.acos(clamp(dot(thigh, mul(spineUp, -1)), -1, 1));
+          const thigh = sub(K, Hp);
+          out.angles[`${side} knee`] = angle(thigh, sub(A, K));
+          out.angles[`${side} hip`] = angle(thigh, mul(pelvisUp, -1));
         }
       }
     }
 
-    // Head: turned by the line between the ears and the direction of the nose; sized by the ear distance,
-    // because the head is often much nearer the camera than the shoulders
-    if (seen(POSE.earL) && seen(POSE.earR) && seen(POSE.nose)) {
-      const earL = P(POSE.earL);
-      const earR = P(POSE.earR);
+    // ---------- Head ----------
+    // Placed in the picture by the face (or, without the face model, the ears and nose), but kept at the
+    // depth of the neck it sits on: the face model's own depth says nothing about where the body is.
+    const neckTop = apply(chest, J.spine.neckBase);
+    let head = null;
+    if (face && [10, 168, 2, 234, 454].every((i) => face[i])) {
+      // Only points that are fixed to the skull are used — the forehead, the bridge and base of the nose,
+      // the sides of the face in front of the ears — so opening the mouth moves the jaw, not the head
+      const F = (i) => smooth(`f${i}`, [face[i].x * w, (1 - face[i].y) * h, -(face[i].z ?? 0) * w]);
+      const [forehead, nasion, noseBase, right, left] = [F(10), F(168), F(2), F(234), F(454)];
+      const faceJaw = [152, 148, 377].every((i) => face[i]) ? { nasion, noseBase, chin: F(152), chinRight: F(148), chinLeft: F(377), lipUpper: face[13] ? F(13) : null, lipLower: face[14] ? F(14) : null, at: (i) => (face[i] ? F(i) : null) } : null;
+      // One scale for the whole head, from its width (the landmarks sit on the skin, a little wider than
+      // the skull), so the skull keeps its shape
+      const scale = len(sub(left, right)) / (len(sub(J.head.earLeft, J.head.earRight)) * 1.04);
+      head = { atlasFrame: frame(sub(J.head.nasion, J.head.chin), atlasLeft), atlasAt: J.head.nasion, sceneFrame: frame(sub(forehead, noseBase), sub(left, right)), at: nasion, along: scale, acrossScale: scale , face: faceJaw };
+    } else if (seen(POSE.earL) && seen(POSE.earR) && seen(POSE.nose)) {
+      const earL = U(POSE.earL);
+      const earR = U(POSE.earR);
       const ears = mid(earL, earR);
-      const atlasEars = mid(J.head.earLeft, J.head.earRight);
-      const headScale = clamp(len(sub(earL, earR)) / len(sub(J.head.earLeft, J.head.earRight)), 0.75 * k, 1.6 * k);
+      const scale = clamp(len(sub(earL, earR)) / len(sub(J.head.earLeft, J.head.earRight)), 0.75 * k, 3 * k);
       // The tip of the nose sits ahead of and a little below the ear canals
-      const atlasNose = [0, -0.96, -0.28];
-      const sceneNose = sub(P(POSE.nose), ears);
-      const head = segmentMatrix(frame(atlasNose, atlasLeft), atlasEars, frame(sceneNose, sub(earL, earR)), ears, headScale, headScale);
-      put('head', head);
-      // The jaw swings about the hinge in front of the ears as the mouth opens
-      const open = clamp(blend?.jawOpen ?? 0, 0, 1) * 0.42;
-      const hinge = J.head.jawHinge;
-      const c = Math.cos(open);
-      const s = Math.sin(open);
-      // rotation about the atlas X axis through the hinge (chin moves down and back)
-      const swing = [1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, hinge[1] - (c * hinge[1] + s * hinge[2]), hinge[2] - (-s * hinge[1] + c * hinge[2]), 1];
-      put('jaw', multiply(head, swing));
+      head = { atlasFrame: frame([0, -0.96, -0.28], atlasLeft), atlasAt: mid(J.head.earLeft, J.head.earRight), sceneFrame: frame(sub(U(POSE.nose), ears), sub(earL, earR)), at: ears, along: scale, acrossScale: scale };
+    }
+    if (head) {
+      // Depth: wherever the head turns or tips, the base of the skull stays on top of the neck. The head is
+      // first placed at depth zero, then slid along the line of sight until its base is at the depth the
+      // neck reaches (the atlas has the skull base a little ahead of the lowest neck vertebra).
+      let matrix = segmentMatrix(head.atlasFrame, head.atlasAt, head.sceneFrame, [head.at[0], head.at[1], 0], head.along, head.acrossScale);
+      // The neck only lets the head go so far. Its tilt against the chest and its turn to either side are
+      // held within what a neck can do; landmarks asking for more are wrong.
+      const direction = (d) => unit([0, 1, 2].map((r) => matrix[r] * d[0] + matrix[4 + r] * d[1] + matrix[8 + r] * d[2]));
+      const up = limitAngle(direction([0, 0, 1]), chestFrame[1], 1.15);
+      const lateral = limitAngle(direction(atlasLeft), chestFrame[0], 1.4);
+      const at = apply(matrix, head.atlasAt);
+      matrix = segmentMatrix(frame([0, 0, 1], atlasLeft), head.atlasAt, frame(up, lateral), at, head.along, head.acrossScale);
+      const ahead = (J.spine.neckBase[1] - J.head.base[1]) * k * chestForward[2];
+      matrix[14] += neckTop[2] + ahead - apply(matrix, J.head.base)[2];
+      // …and the skull stays on the end of the neck: no further from the chest than the neck is long, no
+      // nearer than it can fold, and not swung out past where the neck can lean
+      const neckLength = len(sub(J.head.base, J.spine.neckBase)) * k;
+      const base = apply(matrix, J.head.base);
+      let stem = sub(base, neckTop);
+      stem = mul(limitAngle(unit(stem), chestFrame[1], 0.95), clamp(len(stem), neckLength * 0.7, neckLength * 1.25));
+      const shift = sub(add(neckTop, stem), base);
+      matrix[12] += shift[0];
+      matrix[13] += shift[1];
+      matrix[14] += shift[2];
+      put('head', matrix);
+      // The jaw is solved from the landmarks on it. The chin (and the points either side of it) is carried
+      // back into the skull's own coordinates, where the jaw can only do three things: swing about the
+      // hinge in front of the ears, slide to one side, and slide forward.
+      let open = clamp((blend?.jawOpen ?? 0) * 1.3, 0, 1) * 0.5;
+      let side = ((blend?.jawLeft ?? 0) - (blend?.jawRight ?? 0)) * 12; // mm, toward the subject's left
+      if (head.face) {
+        const scale2 = head.along * head.along;
+        // scene offset from the bridge of the nose → millimetres in the atlas
+        const local = (p) => {
+          const d = sub(p, head.face.nasion);
+          return add(J.head.nasion, [0, 1, 2].map((c) => (matrix[c * 4] * d[0] + matrix[c * 4 + 1] * d[1] + matrix[c * 4 + 2] * d[2]) / scale2));
+        };
+        const chin = local(mid(head.face.chin, mid(head.face.chinRight, head.face.chinLeft)));
+        const midline = local(head.face.noseBase)[0];
+        // Opening: the gap between the inner edges of the lips, which is zero in a closed mouth whoever
+        // it belongs to and however the head is turned, so nothing has to be calibrated. The front teeth
+        // part by about as much, at the end of a lever that runs from the hinge to the chin.
+        const gap = head.face.lipUpper && head.face.lipLower ? len(sub(local(head.face.lipUpper), local(head.face.lipLower))) : null;
+        if (gap != null) {
+          const lever = len(sub(J.head.chin, J.head.jawHinge));
+          open = clamp(Math.atan(Math.max(0, gap - 2.5) / lever), 0, 0.62);
+        }
+        // Sideways: the chin against the midline of the face
+        side = clamp((chin[0] - midline) * 0.85, -14, 14);
+      }
+      const slide = turnAboutX(J.head.jawHinge, open);
+      slide[12] += side; // the atlas's +X is the subject's left
+      slide[13] -= (blend?.jawForward ?? 0) * 7; // −Y is forward; depth is too coarse to measure this
+      put('jaw', multiply(matrix, slide));
+      out.faceField = head.face ? faceField(head, matrix, slide, open, blend) : null;
       out.angles.jaw = open;
+      out.angles.jawSide = side / 12;
+      bridge('neck', J.spine.neckBase, J.head.base, chest, matrix, add(chestFrame[0], head.sceneFrame[0]));
     }
     out.scale = k;
     out.centre = mid(shoulders, hips);
-    out.bend = dot(unit(sub(SL, SR)), unit(sub(HL, HR)));
-    out.lean = hipsSeen ? (len(sub(SR, HR)) - len(sub(SL, HL))) / (len(sub(shoulders, hips)) + 1e-9) : 0;
-    out.torsoStretch = torsoStretch;
     return out;
   }
 
   return { solve, segments: meta.segments.map((s) => s.name) };
+}
+
+// Rotation by `angle` about the atlas's left–right axis through `pivot` (positive: the front goes down)
+// `v` (a unit vector), brought back to within `most` radians of the unit vector `ref`
+function limitAngle(v, ref, most) {
+  const along = clamp(dot(v, ref), -1, 1);
+  if (Math.acos(along) <= most) return v;
+  const off = sub(v, mul(ref, along));
+  if (len(off) < 1e-6) return ref;
+  return add(mul(ref, Math.cos(most)), mul(unit(off), Math.sin(most)));
+}
+
+// Rotation by `angle` about the line through `pivot` along the unit vector `axis` (column-major)
+function turnAbout(pivot, axis, angle) {
+  const [x, y, z] = axis;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const t = 1 - c;
+  const r = [
+    [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+    [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+    [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
+  ];
+  const moved = [0, 1, 2].map((i) => pivot[i] - (r[i][0] * pivot[0] + r[i][1] * pivot[1] + r[i][2] * pivot[2]));
+  return [r[0][0], r[1][0], r[2][0], 0, r[0][1], r[1][1], r[2][1], 0, r[0][2], r[1][2], r[2][2], 0, moved[0], moved[1], moved[2], 1];
+}
+
+function turnAboutX(pivot, angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  // column-major: y' = c·y − s·z, z' = s·y + c·z, then moved so the pivot stays put
+  return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, pivot[1] - (c * pivot[1] - s * pivot[2]), pivot[2] - (s * pivot[1] + c * pivot[2]), 1];
 }
 
 function multiply(a, b) {
