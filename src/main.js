@@ -4,7 +4,9 @@ import { demoFrame, DEMO_SIZE } from './demo.js';
 const MP_VERSION = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const MODEL_BASE = 'https://storage.googleapis.com/mediapipe-models';
-const POSE_MODEL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`;
+// The heavy pose model is the most accurate and stable but too slow for phones, which get the full model
+const POSE_VARIANT = matchMedia('(pointer: coarse)').matches ? 'full' : 'heavy';
+const POSE_MODEL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_${POSE_VARIANT}/float16/1/pose_landmarker_${POSE_VARIANT}.task`;
 const HAND_MODEL = `${MODEL_BASE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
 const FACE_MODEL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 

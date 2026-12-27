@@ -249,25 +249,46 @@ function drawPoints(ctx, arms, hands, scale) {
 //   blend: face blendshape scores by name
 // opts: { bones, muscles, points, muscleAlpha, selected, hovered } — selected/hovered are part ids from pick()
 export function createRenderer() {
-  const smooth = new Map(); // key → smoothed points
+  const smooth = new Map(); // key → filter state for one group of points
   const armState = { left: {}, right: {} };
   let painted = []; // parts painted last frame, in paint order: { id, label, paths }
   let lastCtx = null;
 
-  // Speed-adaptive exponential smoothing: damps jitter at rest without lagging on fast motion
-  function smoothed(key, pts, scale) {
-    const prev = smooth.get(key);
-    let out = pts;
-    if (prev && prev.length === pts.length) {
-      out = pts.map((p, i) => {
-        const a = clamp(0.3 + dist(p, prev[i]) / (0.03 * scale), 0.3, 1);
-        const q = lerp(prev[i], p, a);
-        q.z = prev[i].z + (p.z - prev[i].z) * 0.25; // depth is noisier, smooth it harder
-        return q;
-      });
+  // One Euro filter per coordinate: a low-pass whose cutoff rises with speed, so it damps jitter
+  // at rest without lagging on fast motion. Values are filtered in thousandths of the canvas diagonal
+  // so the tuning does not depend on resolution.
+  const alphaFor = (cutoff, dt) => {
+    const r = 2 * Math.PI * cutoff * dt;
+    return r / (r + 1);
+  };
+  function euro(st, v, dt, minCutoff, beta) {
+    if (st.v === undefined) {
+      st.v = v;
+      st.d = 0;
+      return v;
     }
-    smooth.set(key, out);
-    return out;
+    st.d += alphaFor(1, dt) * ((v - st.v) / dt - st.d);
+    st.v += alphaFor(minCutoff + beta * Math.abs(st.d), dt) * (v - st.v);
+    return st.v;
+  }
+  function smoothed(key, pts, scale, now) {
+    let entry = smooth.get(key);
+    // Start over after a gap, so a part that reappears elsewhere does not glide in from its old position
+    if (!entry || entry.states.length !== pts.length || now - entry.t > 400) {
+      entry = { states: pts.map(() => ({ x: {}, y: {}, z: {} })) };
+      smooth.set(key, entry);
+    }
+    const dt = clamp((now - (entry.t ?? now)) / 1000, 1 / 120, 0.2);
+    entry.t = now;
+    const k = 1000 / scale;
+    return pts.map((p, i) => {
+      const st = entry.states[i];
+      return {
+        x: euro(st.x, p.x * k, dt, 1.0, 0.012) / k,
+        y: euro(st.y, p.y * k, dt, 1.0, 0.012) / k,
+        z: euro(st.z, p.z * k, dt, 0.4, 0.003) / k, // depth is noisier, smooth it harder
+      };
+    });
   }
 
   function render(ctx, w, h, input, opts) {
@@ -275,6 +296,7 @@ export function createRenderer() {
     ctx.clearRect(0, 0, w, h);
     lastCtx = ctx;
     const scale = Math.hypot(w, h);
+    const now = performance.now();
     // MediaPipe's z uses roughly the same scale as x; smaller means closer to the camera
     const px = (l) => ({ x: l.x * w, y: l.y * h, z: (l.z ?? 0) * w });
     const seen = new Set();
@@ -285,10 +307,15 @@ export function createRenderer() {
       const vis = (i, th) => (pose[i].visibility ?? 1) > th;
       const sw = vis(11, 0.5) && vis(12, 0.5) ? dist(px(pose[11]), px(pose[12])) : 0;
       for (const [side, s, e, wi] of [['left', 11, 13, 15], ['right', 12, 14, 16]]) {
-        if (!(vis(s, 0.5) && vis(e, 0.5) && vis(wi, 0.3))) continue;
+        // Hysteresis: an arm has to be clearly visible to appear, and clearly lost to disappear,
+        // so it does not flicker when the model's confidence hovers around the threshold
+        const st = armState[side];
+        const k = st.shown ? 0.6 : 1.2;
+        st.shown = vis(s, 0.5 * k) && vis(e, 0.5 * k) && vis(wi, 0.3 * k);
+        if (!st.shown) continue;
         const key = 'arm-' + side;
         seen.add(key);
-        const [S, E, W] = smoothed(key, [px(pose[s]), px(pose[e]), px(pose[wi])], scale);
+        const [S, E, W] = smoothed(key, [px(pose[s]), px(pose[e]), px(pose[wi])], scale, now);
         arms.push({ side, S, E, W, shoulderWidth: sw });
       }
     }
@@ -312,7 +339,7 @@ export function createRenderer() {
     const hands = raw.map((hd, hi) => {
       const key = handKey[hi] ?? 'hand-free-' + hi;
       seen.add(key);
-      return smoothed(key, hd, scale);
+      return smoothed(key, hd, scale, now);
     });
     for (const arm of arms) {
       if (arm.handIndex === undefined) continue;
@@ -324,7 +351,7 @@ export function createRenderer() {
     let facePts = null;
     if (face) {
       seen.add('face');
-      facePts = smoothed('face', face.map(px), scale);
+      facePts = smoothed('face', face.map(px), scale, now);
     }
     for (const k of smooth.keys()) if (!seen.has(k)) smooth.delete(k);
 
