@@ -111,6 +111,7 @@ function stopCamera() {
 }
 
 async function startCamera() {
+  setPaused(false);
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera is not available in this browser (requires HTTPS or localhost)');
     stopCamera();
@@ -136,6 +137,7 @@ async function startCamera() {
 }
 
 function startDemo() {
+  setPaused(false);
   stopCamera();
   setStageSize(DEMO_SIZE.width, DEMO_SIZE.height);
   stage.classList.remove('mirror');
@@ -169,15 +171,37 @@ function detect(now) {
   return out;
 }
 
+// ---------- Pause ----------
+// Freezes the picture — the camera frame and its analysis, or the demo animation — so parts can be hovered
+// and selected at leisure. Layers, regions and opacity still apply to the frozen frame.
+
+let paused = false;
+let demoClock = 0; // seconds of demo animation played so far; stands still while paused
+let lastFrameTime = null;
+const btnPause = $('btnPause');
+
+function setPaused(on) {
+  paused = on;
+  btnPause.textContent = on ? 'Resume' : 'Pause';
+  btnPause.setAttribute('aria-pressed', String(on));
+  if (mode === 'camera') {
+    if (on) video.pause();
+    else video.play().catch(() => {});
+  }
+}
+btnPause.addEventListener('click', () => setPaused(!paused));
+
 function frame(now) {
+  if (lastFrameTime !== null && !paused) demoClock += (now - lastFrameTime) / 1000;
+  lastFrameTime = now;
   if (mode === 'camera' && video.readyState >= 2) {
-    if (video.currentTime !== lastVideoTime) {
+    if (!paused && video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
       lastResult = detect(now);
     }
     renderer.render(ctx, canvas.width, canvas.height, lastResult, options());
   } else if (mode === 'demo') {
-    const d = demoFrame(now / 1000);
+    const d = demoFrame(demoClock);
     renderer.render(ctx, canvas.width, canvas.height, { ...d, face: regions().face ? d.face : null }, options());
   }
   requestAnimationFrame(frame);
@@ -279,7 +303,13 @@ function cycleAlpha() {
 alphaBtn.addEventListener('click', cycleAlpha);
 alphaInput.addEventListener('input', syncAlphaLabel);
 window.addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) cycleAlpha();
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key.toLowerCase() === 'm') cycleAlpha();
+  // Space pauses, unless it is being used to press a button or tick a box
+  if (e.key === ' ' && !e.target.closest?.('button, input, select, summary, a')) {
+    e.preventDefault();
+    setPaused(!paused);
+  }
 });
 
 // The page opens on the demo animation; the camera only starts when asked

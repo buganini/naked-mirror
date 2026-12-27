@@ -168,7 +168,7 @@ export function demoFrame(t) {
 
   // Head: follows the chest and nods with the bounce
   const headX = 640 + 12 * late(0.3);
-  const headY = 10 * bounce - 38; // raised clear of the shoulders, so the figure has a neck
+  const headY = 10 * bounce - 18; // raised clear of the shoulders, so the figure has a neck
   set(0, { x: headX, y: 107 + headY }, -0.05);
   set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
   set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
