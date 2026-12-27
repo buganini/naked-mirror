@@ -296,7 +296,9 @@ export function createRig(meta) {
       let toward = dz * was < -0.12 * trueLength ? -was : was;
       // …unless something better than the landmarks' depth says how far away the end is (`prefer`, a
       // depth): then whichever of the two places is nearer that depth
-      if (prefer != null) toward = prefer >= nearestZ ? 1 : -1;
+      // It only ever says "nearer": a hand that looks big must be close, but one that looks small may
+      // just be a small hand, or one turned edge-on.
+      if (prefer != null && prefer - nearestZ > 0.18 * lensLength) toward = 1;
       state.toward[name] = toward;
       const reachable = trueLength * trueLength - least * least;
       let end;
@@ -423,14 +425,25 @@ export function createRig(meta) {
         if (hasWrist) {
           const hand = handOf[side]?.hand;
           // Knuckle points: from the hand model when it has this hand, else the pose model's rougher ones
-          const H = (i) => lens(smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, W0[2] - (hand[i].z ?? 0) * w]));
+          // Hand landmarks: each a pixel, plus how far in front of the wrist it is. They are placed at
+          // the depth of the wrist — first where the pose model has it, then, once the forearm is solved,
+          // where the wrist really ended up — so the hand is always drawn the size and place it is seen.
+          let wristDepth = W0[2];
+          const handPixel = new Map();
+          const H = (i) => {
+            if (!handPixel.has(i)) handPixel.set(i, smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, -(hand[i].z ?? 0) * w]));
+            const p = handPixel.get(i);
+            return lens(p, wristDepth + p[2]);
+          };
+          // the same for one of the pose model's own points
+          const beside = (p) => atDepth(p, wristDepth + (p[2] - W0[2]));
           const rough = !hand && seen(idx('index')) && seen(idx('pinky'));
           const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
           const wristTarget = atDepth(W0, E[2] + (W0[2] - E0[2]));
           if (hand || rough) {
-            const index = hand ? H(5) : U(idx('index'));
-            const pinky = hand ? H(17) : U(idx('pinky'));
-            const middle = hand ? H(9) : mid(index, pinky);
+            let index = hand ? H(5) : U(idx('index'));
+            let pinky = hand ? H(17) : U(idx('pinky'));
+            let middle = hand ? H(9) : mid(index, pinky);
             // The elbow is a hinge: the ulna keeps the upper arm's side-to-side axis and cannot roll.
             // Turning the palm over is the radius rolling round the ulna, about the line from the head of
             // the radius to the head of the ulna, and it is the radius that carries the hand.
@@ -443,7 +456,7 @@ export function createRig(meta) {
             // something twice as near looks twice as big. That settles whether the forearm points toward
             // the camera or away far better than the landmarks' own depth does.
             let handDepth = null;
-            if (hand && lensLength < 1e8) {
+            if (hand && lensLength < 3 * w) {
               const flat = (i) => [hand[i].x * w, hand[i].y * h, 0];
               const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(atlasKnuckles));
               if (looks > 0) handDepth = clamp(lensLength * (1 - k / looks), -lensLength, lensLength * 0.85);
@@ -473,7 +486,11 @@ export function createRig(meta) {
               Wr = Object.assign(at, { goal });
               aim = add(aim, sub(goal, at));
             }
-            const shift = sub(Wr, W0);
+            wristDepth = Wr[2];
+            index = hand ? H(5) : beside(U(idx('index')));
+            pinky = hand ? H(17) : beside(U(idx('pinky')));
+            middle = hand ? H(9) : mid(index, pinky);
+            const shift = sub(Wr, hand ? H(0) : beside(W0));
             // The hand: from the wrist to the middle knuckle, sized by how big the palm looks
             const palm = sub(outOfTrunk(add(middle, shift), 30), Wr);
             const palmScale = clamp(Math.max(len(palm) / len(sub(j.middleKnuckle, j.wrist)), len(sub(index, pinky)) / len(atlasKnuckles)), 0.7 * k, 3 * k);
@@ -521,9 +538,10 @@ export function createRig(meta) {
           const shankRef = hasFoot ? across(sub(toe0, heel0), sub(A0, K0), thighRef) : thighRef;
           const A = limb(`${side} shank`, j.knee, j.ankle, atlasForward, K, atDepth(A0, K[2] + (A0[2] - K0[2])), shankRef);
           if (hasFoot) {
-            const shift = sub(A, A0);
-            const heel = add(heel0, shift);
-            const toe = limb(`${side} foot`, j.heel, j.toe, sub(j.ankle, j.heel), heel, add(toe0, shift), sub(A, heel));
+            // heel and toe at the depth the ankle really ended up, each still on its own line of sight
+            const under = (p) => atDepth(p, A[2] + (p[2] - A0[2]));
+            const heel = under(heel0);
+            const toe = limb(`${side} foot`, j.heel, j.toe, sub(j.ankle, j.heel), heel, under(toe0), sub(A, heel));
             // Toes: when the foot tips down onto its ball (a raised heel), the toes stay flat on the floor
             const sole = unit(sub(toe, heel));
             const tipped = clamp(Math.asin(clamp(-sole[1], -1, 1)) - 0.2, 0, 1.1);
