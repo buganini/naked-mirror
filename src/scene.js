@@ -189,6 +189,8 @@ export function createRenderer(glCanvas) {
   let meshes = []; // { mesh, part, material, pickMaterial, base, side, id, label, name, kind, shade, mainSegment }
   let failure = null;
   let lastSolve = null;
+  let lastInput = null;
+  let solvedFocal = 0;
   const faceBoxes = {};
   let placedField = null; // this frame's face landmarks, laid over the atlas
   let size = [0, 0];
@@ -317,7 +319,13 @@ export function createRenderer(glCanvas) {
       camera.far = focal + 5000;
       camera.updateProjectionMatrix();
     }
-    const solved = frozen && lastSolve ? lastSolve : input.pose ? rig.solve({ ...input, focal }, w, h, seconds) : null;
+    // A paused picture keeps the pose it had — solved again only if the lens has been changed meanwhile
+    const sameLens = solvedFocal === focal;
+    if (!frozen && input.pose) lastInput = { input, seconds };
+    const solved = frozen && lastSolve && sameLens ? lastSolve
+      : frozen && lastInput ? rig.solve({ ...lastInput.input, focal }, w, h, lastInput.seconds)
+      : input.pose ? rig.solve({ ...input, focal }, w, h, seconds) : null;
+    solvedFocal = focal;
     lastSolve = solved;
     if (solved) {
       // A segment the picture has no landmarks for borrows its parent's matrix, so it stays attached
@@ -348,7 +356,8 @@ export function createRenderer(glCanvas) {
         const move = item.mesh.geometry.getAttribute('aMove');
         if (move && !frozen) {
           const field = placedField;
-          m.userData.pull.value = field ? 0 : 1;
+          // the ring round the eye still tightens toward its middle as it works; the others are left to the landmarks
+          m.userData.pull.value = field && !/orbicularis oculi/.test(item.part.name) ? 0 : 1;
           if (field) spreadField(field, item.part.positions, move.array);
           else if (item.moved) move.array.fill(0);
           if (field || item.moved) move.needsUpdate = true;

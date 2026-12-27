@@ -39,7 +39,8 @@ const RULES = [
   // Face, from the face model's blendshape scores
   [/zygomaticus|risorius|levator anguli oris/, (a, b, r, s) => (b[`mouthSmile${s}`] ?? 0) * 1.2],
   [/depressor anguli oris/, (a, b, r, s) => (b[`mouthFrown${s}`] ?? 0) * 1.5 - (b[`mouthSmile${s}`] ?? 0) * 0.6],
-  [/orbicularis oculi/, (a, b, r, s) => Math.max(b[`eyeBlink${s}`] ?? 0, b[`eyeSquint${s}`] ?? 0)],
+  // the lids' own measurement (see the rig) first; the face model's scores only add to it
+  [/orbicularis oculi/, (a, b, r, s) => Math.max(r[`eye${s}`] ?? 0, b[`eyeBlink${s}`] ?? 0, b[`eyeSquint${s}`] ?? 0)],
   [/orbicularis oris/, (a, b) => Math.max(b.mouthPucker ?? 0, b.mouthFunnel ?? 0) - (b.jawOpen ?? 0) * 0.6],
   [/frontal|occipitofrontalis/, (a, b, r, s) => Math.max(b.browInnerUp ?? 0, b[`browOuterUp${s}`] ?? 0)],
   [/corrugator|procerus|depressor supercilii/, (a, b, r, s) => (b[`browDown${s}`] ?? 0) * 1.3],

@@ -106,7 +106,7 @@ export function createRig(meta) {
   const J = meta.joints;
   const segIndex = Object.fromEntries(meta.segments.map((s, i) => [s.name, i]));
   const filters = new Map();
-  const state = { scale: null, lengths: {}, girth: {}, toward: {} };
+  const state = { scale: null, lengths: {}, girth: {}, toward: {}, eyeOpen: {} };
 
   // The soft parts of the face are moved by the landmarks on the lips, brows and eyelids. Each of those is
   // carried into the skull's own coordinates (atlas millimetres) and compared with where it rests in a
@@ -267,7 +267,7 @@ export function createRig(meta) {
     // atlas's proportion, grows at once when the picture shows it longer, and otherwise drifts down toward
     // the longest it has looked recently, never below 80%.
     // `fix(end)` may move the end in depth (to keep an arm out of the trunk, say).
-    const reach = (name, from, to, atlasLength, scale, fix, direct = false) => {
+    const reach = (name, from, to, atlasLength, scale, fix, direct = false, prefer = null) => {
       // A finger bone: the hand model gives each joint in three dimensions, so the bone simply points
       // along its landmarks at its own length. Working the lean out from foreshortening instead would
       // leave its direction in depth to the sign of a tiny, noisy difference, and the finger would flick.
@@ -293,7 +293,10 @@ export function createRig(meta) {
       // the last answer before the segment is flipped, or it would flicker whenever the two are level
       const dz = to[2] - from[2];
       const was = state.toward[name] ?? (dz >= 0 ? 1 : -1);
-      const toward = dz * was < -0.12 * trueLength ? -was : was;
+      let toward = dz * was < -0.12 * trueLength ? -was : was;
+      // …unless something better than the landmarks' depth says how far away the end is (`prefer`, a
+      // depth): then whichever of the two places is nearer that depth
+      if (prefer != null) toward = prefer >= nearestZ ? 1 : -1;
       state.toward[name] = toward;
       const reachable = trueLength * trueLength - least * least;
       let end;
@@ -313,8 +316,8 @@ export function createRig(meta) {
     };
     // scale: pixels per millimetre across the segment (the hand and fingers have their own, since a hand
     // held toward the camera looks bigger than the body's scale makes it)
-    const limb = (name, atlasA, atlasB, atlasRef, from, to, ref, scale = k, fix = null, direct = false) => {
-      const { end, along } = reach(name, from, to, len(sub(atlasB, atlasA)), scale, fix, direct);
+    const limb = (name, atlasA, atlasB, atlasRef, from, to, ref, scale = k, fix = null, direct = false, prefer = null) => {
+      const { end, along } = reach(name, from, to, len(sub(atlasB, atlasA)), scale, fix, direct, prefer);
       const kind = name.replace(/^(left|right) /, '');
       if (mask && GIRTH[kind]) fitGirth(name, GIRTH[kind], from, end);
       put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasRef), atlasA, frame(sub(end, from), ref), from, along, scale * (state.girth[name] ?? 1)));
@@ -436,10 +439,19 @@ export function createRig(meta) {
             // so as the palm turns over the wrist swings round the head of the ulna. The ulna is therefore
             // aimed slightly aside, such that the end of the rolled radius lands on the wrist landmark:
             // aim, roll, see where the wrist came out, correct the aim, and roll again.
+            // How big the hand looks says how far away it is: a hand is a known size, and through a lens
+            // something twice as near looks twice as big. That settles whether the forearm points toward
+            // the camera or away far better than the landmarks' own depth does.
+            let handDepth = null;
+            if (hand && lensLength < 1e8) {
+              const flat = (i) => [hand[i].x * w, hand[i].y * h, 0];
+              const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(atlasKnuckles));
+              if (looks > 0) handDepth = clamp(lensLength * (1 - k / looks), -lensLength, lensLength * 0.85);
+            }
             let aim = wristTarget;
             let Wr = null;
             for (let pass = 0; pass < 3; pass++) {
-              const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk);
+              const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk, false, handDepth);
               if (!pass) aim = end;
               const goal = pass ? Wr.goal : end;
               const ulna = get(`${side} forearm`);
@@ -619,6 +631,18 @@ export function createRig(meta) {
       slide[13] -= forward; // −Y is forward
       put('jaw', multiply(matrix, slide));
       out.faceField = head.face ? faceField(head, flatMatrix, slide, open, blend) : null;
+      // How far each eye is closed, measured on the lids themselves: the gap between them against the
+      // eye's width, compared with the widest that eye has been (which is slowly forgotten). The face
+      // model's own scores for blinking and squinting are weak, and weaker still behind glasses.
+      if (head.face) {
+        for (const [eye, upper, lower, inner, outer] of [['Right', 159, 145, 133, 33], ['Left', 386, 374, 362, 263]]) {
+          const [a, b, c, d] = [upper, lower, inner, outer].map((i) => head.face.at(i));
+          if (!a || !b || !c || !d) continue;
+          const gap = len(sub(a, b)) / (len(sub(c, d)) || 1);
+          const widest = (state.eyeOpen[eye] = Math.max(gap, (state.eyeOpen[eye] ?? gap) * 0.9995));
+          out.angles[`eye${eye}`] = clamp(1 - (gap - 0.05) / Math.max(widest * 0.9 - 0.05, 0.02), 0, 1);
+        }
+      }
       out.angles.jaw = open;
       out.angles.jawSide = side / 12;
       out.angles.jawForward = forward / 10;

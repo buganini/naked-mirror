@@ -1,5 +1,6 @@
 import { createRenderer } from './scene.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
+import { createLensEstimator } from './lens.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType } from './i18n.js';
 
 const MP_VERSION = '0.10.14';
@@ -51,7 +52,7 @@ function options() {
     points: $('optPoints').checked,
     muscleAlpha: $('optAlpha').value / 100,
     // horizontal angle of view of the lens; the demo's figure is drawn without perspective
-    fov: mode === 'camera' ? Number($('optFov').value) : 3,
+    fov: mode === 'camera' ? lens.angle : 3,
     hovered: hovered?.id,
     selected: selected?.id,
   };
@@ -167,6 +168,8 @@ function detect(now) {
     if (detectors.pose) {
       const result = detectors.pose.detectForVideo(video, now);
       out.pose = result.landmarks[0] ?? null;
+      // every frame also says something about the lens the picture was taken through
+      if (lens.auto) lens.add(out.pose, result.worldLandmarks?.[0], video.videoWidth, video.videoHeight);
       // The person's silhouette, used to fit the limbs' thickness. Builds change slowly, so it is only
       // read back from the GPU a couple of times a second.
       const mask = result.segmentationMasks?.[0];
@@ -372,12 +375,48 @@ syncRegionSummary();
 
 // Muscle opacity: the button cycles through presets, the slider fine-tunes
 const ALPHA_PRESETS = [100, 60, 30];
+// The lens: worked out from the picture while "Auto" is ticked, otherwise whatever the slider says.
+// Moving the slider takes over; ticking Auto again starts the estimate afresh.
 const fovInput = $('optFov');
-const showFov = () => ($('fovValue').textContent = `${fovInput.value}°`);
+const fovAuto = $('optFovAuto');
+const estimator = createLensEstimator();
+const lens = {
+  auto: localStorage.getItem('fovAuto') !== '0',
+  smoothed: null,
+  add(pose, world, w, h) {
+    const found = estimator.add(pose, world, w, h);
+    if (found == null) return;
+    // eased, so the model does not twitch as the estimate settles
+    this.smoothed = this.smoothed == null ? found : this.smoothed + (found - this.smoothed) * 0.05;
+    fovInput.value = Math.round(this.smoothed);
+    showFov();
+  },
+  get angle() {
+    return this.auto && this.smoothed != null ? this.smoothed : Number(fovInput.value);
+  },
+};
+const showFov = () => {
+  const waiting = lens.auto && lens.smoothed == null;
+  $('fovValue').textContent = `${fovInput.value}°${waiting ? ' …' : ''}`;
+  $('fovValue').title = waiting ? 'Still working out your lens: move about a little, or reach toward the camera' : '';
+};
 fovInput.value = localStorage.getItem('fov') ?? fovInput.value;
+fovAuto.checked = lens.auto;
 showFov();
 fovInput.addEventListener('input', () => {
+  lens.auto = false;
+  fovAuto.checked = false;
+  localStorage.setItem('fovAuto', '0');
   localStorage.setItem('fov', fovInput.value);
+  showFov();
+});
+fovAuto.addEventListener('change', () => {
+  lens.auto = fovAuto.checked;
+  localStorage.setItem('fovAuto', lens.auto ? '1' : '0');
+  if (lens.auto) {
+    estimator.reset();
+    lens.smoothed = null;
+  } else localStorage.setItem('fov', fovInput.value);
   showFov();
 });
 const alphaInput = $('optAlpha');
