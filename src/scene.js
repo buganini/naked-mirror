@@ -107,6 +107,35 @@ function addShape(material, face) {
 // Muscles and soft parts that lie under the skin of the face and move with it
 const EXPRESSION = /orbicularis|zygomaticus|levator labii|levator anguli|depressor|risorius|mentalis|buccinator|frontalis|corrugator|procerus|nasalis/;
 
+// A face is not the atlas's face: carried into the skull, the landmarks round your eye do not land on the
+// atlas's eye. So each feature's landmarks are laid over the atlas muscle that makes that feature — same
+// middle, same spread — before their displacements are handed to the muscles. `boxes` maps a feature to
+// { centre, size } of its muscle in the atlas (mm; x across, y depth, z up).
+function registerField(field, boxes) {
+  const { count, points, groups } = field;
+  const out = new Float32Array(points);
+  const members = {};
+  for (let c = 0; c < count; c++) (members[groups[c]] ??= []).push(c);
+  for (const [group, list] of Object.entries(members)) {
+    const lo = [Infinity, Infinity, Infinity];
+    const hi = [-Infinity, -Infinity, -Infinity];
+    for (const c of list) for (let k = 0; k < 3; k++) {
+      lo[k] = Math.min(lo[k], points[c * 3 + k]);
+      hi[k] = Math.max(hi[k], points[c * 3 + k]);
+    }
+    const middle = lo.map((v, k) => (v + hi[k]) / 2);
+    // which side of the face this group is on decides which eye or brow it is
+    const box = boxes[group.replace(/Left|Right/, '')]?.[middle[0] >= 0 ? 'left' : 'right'];
+    if (!box) continue;
+    for (const c of list) for (let k = 0; k < 3; k++) {
+      const spread = hi[k] - lo[k];
+      const fit = k === 1 ? 0 : box.size[k] != null && spread > 1 ? box.size[k] / spread : 1; // depth: onto the muscle
+      out[c * 3 + k] = box.centre[k] + (points[c * 3 + k] - middle[k]) * fit;
+    }
+  }
+  return { ...field, points: out };
+}
+
 // Spreads the landmarks' displacements over a mesh: each vertex takes those of the landmarks near it,
 // nearer ones counting for more, and nothing where no landmark is near.
 function spreadField(field, positions, out) {
@@ -158,6 +187,8 @@ export function createRenderer(glCanvas) {
   let meshes = []; // { mesh, part, material, pickMaterial, base, side, id, label, name, kind, shade, mainSegment }
   let failure = null;
   let lastSolve = null;
+  const faceBoxes = {};
+  let placedField = null; // this frame's face landmarks, laid over the atlas
   let size = [0, 0];
   const view = { yaw: 0, pitch: 0 };
   const turn = new THREE.Matrix4();
@@ -176,6 +207,34 @@ export function createRenderer(glCanvas) {
     skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
     // roughly between the lips: a little above the chin, on the midline
     const mouth = [0, meta.joints.head.chin[1], meta.joints.head.chin[2] + 28];
+    // Where the features of the face are in the atlas, for laying the face landmarks over them
+    const boxOf = (name) => {
+      const part = parts.find((q) => q.name === name);
+      if (!part) return null;
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      for (let v = 0; v < part.positions.length; v++) {
+        lo[v % 3] = Math.min(lo[v % 3], part.positions[v]);
+        hi[v % 3] = Math.max(hi[v % 3], part.positions[v]);
+      }
+      return { lo, hi, centre: lo.map((x, k) => (x + hi[k]) / 2), size: hi.map((x, k) => x - lo[k]) };
+    };
+    const lips = boxOf('orbicularis oris');
+    if (lips) {
+      // the lips take up the middle of the ring of muscle round them
+      const mouthBox = { centre: [lips.centre[0], lips.lo[1], lips.centre[2]], size: [lips.size[0] * 0.75, null, lips.size[2] * 0.5] };
+      faceBoxes.mouth = { left: mouthBox, right: mouthBox };
+    }
+    faceBoxes.eye = {};
+    faceBoxes.brow = {};
+    for (const side of ['left', 'right']) {
+      const lid = boxOf(`palpebral part of ${side} orbicularis oculi`);
+      const ring = boxOf(`orbital part of ${side} orbicularis oculi`);
+      // the lids' edges outline the opening in the middle of the palpebral part
+      if (lid) faceBoxes.eye[side] = { centre: [lid.centre[0], lid.lo[1], lid.centre[2]], size: [lid.size[0] * 0.7, null, lid.size[2] * 0.4] };
+      // the brow runs along the upper edge of the ring round the eye
+      if (ring) faceBoxes.brow[side] = { centre: [ring.centre[0], ring.lo[1], ring.hi[2] - ring.size[2] * 0.12], size: [ring.size[0] * 0.85, null, null] };
+    }
     meshes = parts.map((part, i) => {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(part.positions, 3));
@@ -270,6 +329,7 @@ export function createRenderer(glCanvas) {
         if (m) bone.matrixWorld.fromArray(m).premultiply(turn);
       });
     }
+    placedField = solved?.faceField ? registerField(solved.faceField, faceBoxes) : null;
     for (const item of meshes) {
       const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region];
       item.mesh.visible = !!shown;
@@ -280,7 +340,7 @@ export function createRenderer(glCanvas) {
         m.userData.state.value = s;
         const move = item.mesh.geometry.getAttribute('aMove');
         if (move && !frozen) {
-          const field = solved.faceField;
+          const field = placedField;
           m.userData.pull.value = field ? 0 : 1;
           if (field) spreadField(field, item.part.positions, move.array);
           else if (item.moved) move.array.fill(0);

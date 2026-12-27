@@ -86,20 +86,21 @@ const apply = (m, p) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8
 // Typical width (mm) of each limb segment at its middle, skin included, for a body of the atlas's size
 const GIRTH = { 'upper arm': 100, forearm: 85, thigh: 170, shank: 115 };
 
-// Face landmarks that sit over the muscles of expression: [landmark, how much it rides on the jaw]
-const FACE_CONTROLS = [
-  // lips: upper, corners, lower
-  [0, 0], [37, 0], [267, 0], [39, 0], [269, 0], [61, 0.5], [291, 0.5], [17, 1], [84, 1], [314, 1], [181, 1], [405, 1],
-  // below the lower lip and on the chin
-  [18, 1], [200, 1], [152, 1],
-  // brows
-  [70, 0], [63, 0], [105, 0], [66, 0], [107, 0], [300, 0], [293, 0], [334, 0], [296, 0], [336, 0], [9, 0],
-  // eyelids: upper, lower, corners
-  [159, 0], [160, 0], [158, 0], [145, 0], [144, 0], [153, 0], [33, 0], [133, 0],
-  [386, 0], [385, 0], [387, 0], [374, 0], [373, 0], [380, 0], [263, 0], [362, 0],
-  // cheeks and the sides of the nose
-  [50, 0], [280, 0], [205, 0], [425, 0], [98, 0], [327, 0], [129, 0], [358, 0],
-];
+// Face landmarks that sit over the muscles of expression, by the feature they outline:
+// [landmarks, how much they ride on the jaw]
+const FACE_GROUPS = {
+  mouth: [[0, 37, 267, 39, 269], 0, [61, 291], 0.5, [17, 84, 314, 181, 405], 1],
+  chin: [[18, 200, 152], 1],
+  browRight: [[70, 63, 105, 66, 107], 0],
+  browLeft: [[300, 293, 334, 296, 336], 0],
+  eyeRight: [[159, 160, 158, 145, 144, 153, 33, 133], 0],
+  eyeLeft: [[386, 385, 387, 374, 373, 380, 263, 362], 0],
+  other: [[9, 50, 280, 205, 425, 98, 327, 129, 358], 0],
+};
+const FACE_CONTROLS = []; // [landmark, on the jaw, group]
+for (const [group, list] of Object.entries(FACE_GROUPS)) {
+  for (let n = 0; n < list.length; n += 2) for (const index of list[n]) FACE_CONTROLS.push([index, list[n + 1], group]);
+}
 
 export function createRig(meta) {
   const J = meta.joints;
@@ -116,12 +117,13 @@ export function createRig(meta) {
     const scale2 = head.along * head.along;
     const points = new Float32Array(FACE_CONTROLS.length * 3);
     const moves = new Float32Array(FACE_CONTROLS.length * 3);
+    const groups = [];
     // A neutral face is learnt quickly while nothing is going on in it, and very slowly otherwise
     let busy = open > 0.04 ? 1 : 0;
     if (blend) for (const [name, score] of Object.entries(blend)) if (!/^eyeLook|^_neutral|^jaw/.test(name)) busy = Math.max(busy, score / 0.2);
     const rate = busy < 1 ? 0.06 : 0.0008;
     let count = 0;
-    for (const [index, onJaw] of FACE_CONTROLS) {
+    for (const [index, onJaw, group] of FACE_CONTROLS) {
       const p = head.face.at(index);
       if (!p) continue;
       const d = sub(p, head.face.nasion);
@@ -139,9 +141,10 @@ export function createRig(meta) {
       move[1] = Math.min(0, move[1]) * 0.6;
       points.set(home, count * 3);
       moves.set(move, count * 3);
+      groups.push(group);
       count++;
     }
-    return { count, points, moves };
+    return { count, points, moves, groups };
   }
   const atlasForward = [0, -1, 0];
   const atlasLeft = [1, 0, 0];
