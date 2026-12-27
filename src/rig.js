@@ -179,6 +179,7 @@ export function createRig(meta) {
     //   f·(X + tx) = u·(Z + tz),   f·(Y + ty) = v·(Z + tz)      (u, v: pixels from the picture's middle)
     // three unknowns, linear, solved by least squares over the landmarks in view.
     let body = null;
+    let metre = 0; // pixels to the metre in the hips' plane
     if (world && focal) {
       const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
       const rhs = [0, 0, 0];
@@ -208,7 +209,7 @@ export function createRig(meta) {
         const [tx, ty, tz] = [0, 1, 2].map((c) => det3(m.map((r, a) => r.map((value, b) => (b === c ? rhs[a] : value)))) / d);
         if (tz > 0.2 && tz < 12) {
           // the hips' plane is drawn pixel for pixel, so this many pixels are a metre there
-          const perMetre = focal / tz;
+          const perMetre = (metre = focal / tz);
           body = (i) => [w / 2 + perMetre * (world[i].x + tx), h / 2 - perMetre * (world[i].y + ty), -perMetre * world[i].z];
           out0.camera = [tx, ty, tz];
         }
@@ -235,11 +236,19 @@ export function createRig(meta) {
     // narrows the shoulders in the picture) does not shrink the whole body
     const atlasShoulderWidth = len(sub(J.left.shoulder, J.right.shoulder));
     const measured = len(sub(SL0, SR0)) / atlasShoulderWidth;
-    state.scale = state.scale === null ? measured : Math.max(measured, state.scale * 0.998);
+    if (body) {
+      // On the reconstruction the size is known outright: its shoulders are so many metres apart whichever
+      // way they are turned, and the camera's distance says how many pixels a metre is. Only the person's
+      // build against the atlas's is left to learn, and that does not change, so it is averaged slowly.
+      const [a, b] = [world[POSE.shoulderL], world[POSE.shoulderR]];
+      const build = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / atlasShoulderWidth; // metres per atlas millimetre
+      state.build = state.build == null ? build : state.build + (build - state.build) * 0.03;
+      state.scale = metre * state.build;
+    } else state.scale = state.scale === null ? measured : Math.max(measured, state.scale * 0.998);
     // The face gives a second reading of the same scale that does not depend on how the shoulders are
     // turned (its height survives a turn of the head, its width a nod). Head and body belong to one
     // skeleton, so the body may not stay much bigger than the head says — as it would when stepping back.
-    if (face && [10, 168, 152, 234, 454].every((i) => face[i])) {
+    if (!body && face && [10, 168, 152, 234, 454].every((i) => face[i])) {
       const px = (i) => [face[i].x * w, face[i].y * h, 0];
       const byWidth = len(sub(px(454), px(234))) / (len(sub(J.head.earLeft, J.head.earRight)) * 1.04);
       const byHeight = len(sub(px(168), px(152))) / (len(sub(J.head.nasion, J.head.chin)) * 1.08);
