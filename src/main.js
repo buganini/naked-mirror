@@ -168,6 +168,7 @@ function detect(now) {
     if (detectors.pose) {
       const result = detectors.pose.detectForVideo(video, now);
       out.pose = result.landmarks[0] ?? null;
+      out.world = result.worldLandmarks?.[0] ?? null; // the same landmarks in the body's own space, in metres
       // every frame also says something about the lens the picture was taken through
       if (lens.auto) {
         lens.world = !!result.worldLandmarks?.[0];
@@ -384,7 +385,7 @@ const fovInput = $('optFov');
 const fovAuto = $('optFovAuto');
 const estimator = createLensEstimator();
 const lens = {
-  auto: localStorage.getItem('fovAuto') !== '0',
+  auto: localStorage.getItem('fovAuto') === '1',
   smoothed: null,
   add(pose, world, w, h) {
     const found = estimator.add(pose, world, w, h);

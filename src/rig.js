@@ -151,7 +151,7 @@ export function createRig(meta) {
 
   // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
   // where the picture gives nothing to go by), angles, centre, scale }
-  function solve({ pose, hands, face, blend, mask, focal }, w, h, t) {
+  function solve({ pose, hands, face, blend, mask, focal, world }, w, h, t) {
     // The camera: a pinhole on the picture's axis, `lensLength` pixels in front of the plane the hips are
     // in (z = 0), where one scene unit is one pixel. A point nearer the camera (z > 0) is seen further from
     // the picture's middle than it is, so a pixel and a depth together give a scene point (`lens`), and a
@@ -169,7 +169,23 @@ export function createRig(meta) {
       // filtered in thousandths of the diagonal so the tuning does not depend on resolution
       return (filters.get(key).next((value / diag) * 1000, t) * diag) / 1000;
     });
-    const P = (i) => smooth(i, [pose[i].x * w, (1 - pose[i].y) * h, -(pose[i].z ?? 0) * w]);
+    // Depth of a landmark, in pixels toward the camera from the hips. The pose model gives two readings:
+    // one alongside the picture position, which swings wildly, and one in its 3D reconstruction of the
+    // body (metres about the hips), which is far steadier and is used when it is there. Metres become
+    // pixels by comparing the same spans in the picture and in the reconstruction.
+    let pixelsPerMetre = 0;
+    if (world) {
+      let inPicture = 0;
+      let inBody = 0;
+      for (const [a, b] of [[11, 12], [23, 24], [11, 23], [12, 24], [11, 13], [12, 14]]) {
+        if (!world[a] || !world[b] || (pose[a].visibility ?? 1) < 0.5 || (pose[b].visibility ?? 1) < 0.5) continue;
+        inPicture += Math.hypot((pose[a].x - pose[b].x) * w, (pose[a].y - pose[b].y) * h);
+        inBody += Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y);
+      }
+      if (inBody > 0.15) pixelsPerMetre = inPicture / inBody;
+    }
+    const depthOf = (i) => (pixelsPerMetre && world[i] ? -world[i].z * pixelsPerMetre : -(pose[i].z ?? 0) * w);
+    const P = (i) => smooth(i, [pose[i].x * w, (1 - pose[i].y) * h, depthOf(i)]);
     const out = { matrices: meta.segments.map(() => null), angles: {} };
     const put = (name, m) => (out.matrices[segIndex[name]] = m);
     const get = (name) => out.matrices[segIndex[name]];
