@@ -1,24 +1,36 @@
 # Naked Mirror
 
-用攝影機即時分析姿勢,在畫面上畫出骨骼與肌肉。目前涵蓋:上臂、手肘、前臂、手掌。
+A web page that analyses your pose from the camera in real time and draws the bones and muscles underneath. Currently covers the upper arm, elbow, forearm and hand.
 
-- 純靜態網頁,無建置步驟;偵測使用 MediaPipe Tasks Vision(Pose + Hand Landmarker),從 CDN 載入
-- 影像只在瀏覽器內處理
+- Fully static, no build step. Detection uses MediaPipe Tasks Vision (Pose + Hand Landmarker), loaded from a CDN.
+- Video is processed in the browser only; nothing is uploaded.
 
-## 本機執行
+Live: <https://buganini.github.io/naked-mirror/>
+
+## Run locally
 
 ```bash
 python3 -m http.server 8731
 ```
 
-開啟 <http://localhost:8731>(攝影機需要 localhost 或 HTTPS)。加上 `?demo` 可不開攝影機直接看示範動畫。
+Open <http://localhost:8731> (camera access requires localhost or HTTPS). Append `?demo` to see a synthetic demo animation without a camera.
 
-## 部署到 GitHub Pages
+## Controls
 
-推上 GitHub 後,在 Settings → Pages 選擇 Deploy from a branch → `main` / `(root)`。
+- Toggle the video, bone, muscle and landmark layers.
+- Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
+- Switch between front and rear cameras.
 
-## 結構
+## Deploy to GitHub Pages
 
-- `src/anatomy.js` — 由關鍵點繪製骨骼、肌肉
-- `src/main.js` — 攝影機、模型載入、主迴圈
-- `src/demo.js` — 合成關鍵點的示範動畫
+Push to GitHub, then in Settings → Pages choose Deploy from a branch → `main` / `(root)`.
+
+## Structure
+
+- `src/anatomy.js` — draws bones and muscles from landmarks
+- `src/main.js` — camera, model loading, main loop
+- `src/demo.js` — synthetic landmarks for the demo animation
+
+## Limitations
+
+Everything is a 2D approximation: which side a muscle sits on is inferred from the elbow's bend direction, and muscle thickness is a fixed proportion of shoulder width and arm length rather than the actual body shape.
