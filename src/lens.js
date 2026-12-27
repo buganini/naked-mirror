@@ -40,7 +40,7 @@ function solveLinear(a, b) {
 
 // One frame's focal length in pixels, or null when the frame cannot say.
 // pose: landmarks in the picture (x, y in 0..1); world: the same landmarks in metres; w, h: picture size
-export function focalFromFrame(pose, world, w, h) {
+export function focalFromFrame(pose, world, w, h, why = {}) {
   const ata = [0, 0, 0, 0].map(() => [0, 0, 0, 0]);
   const atb = [0, 0, 0, 0];
   const add = (row, value, weight) => {
@@ -65,14 +65,14 @@ export function focalFromFrame(pose, world, w, h) {
     depthSum += z;
     depthSquares += z * z;
   }
-  if (used < 8) return null;
+  if (used < 8) return (why.reason = `only ${used} landmarks in view`), null;
   // how much depth the body has in this frame, in metres
   const depthSpread = Math.sqrt(Math.max(0, depthSquares / used - (depthSum / used) ** 2));
-  if (depthSpread < 0.06) return null;
+  if (depthSpread < 0.06) return (why.reason = `body too flat (${(depthSpread * 100).toFixed(0)} cm of depth)`), null;
   const answer = solveLinear(ata, atb);
-  if (!answer) return null;
+  if (!answer) return (why.reason = 'no single answer'), null;
   const [f, , , distance] = answer;
-  if (!(f > 0) || !(distance > 0.25) || distance > 8) return null;
+  if (!(f > 0) || !(distance > 0.25) || distance > 8) return (why.reason = `fit off: focal ${f.toFixed(0)} px, distance ${distance.toFixed(2)} m`), null;
   return f;
 }
 
@@ -82,14 +82,17 @@ export function createLensEstimator() {
     // Takes one frame; returns the angle of view now believed (degrees across the picture), or null
     add(pose, world, w, h) {
       this.seen++;
-      const f = pose && world ? focalFromFrame(pose, world, w, h) : null;
+      const why = {};
+      const f = pose && world ? focalFromFrame(pose, world, w, h, why) : null;
       if (f) {
         const angle = (2 * Math.atan(w / 2 / f) * 180) / Math.PI;
-        if (angle >= 30 && angle <= 120) {
+        // the same range the slider has
+        if (angle >= 10 && angle <= 110) {
           angles.push(angle);
           if (angles.length > KEEP) angles.shift();
-        }
-      }
+        } else why.reason = `angle ${angle.toFixed(0)}° out of range`;
+      } else if (!pose || !world) why.reason = world ? 'no body found' : 'no 3D landmarks';
+      this.last = why.reason ?? 'used'; // what became of the latest frame
       return this.angle;
     },
     get angle() {
@@ -104,6 +107,7 @@ export function createLensEstimator() {
       return NEEDED;
     },
     seen: 0, // frames offered, usable or not
+    last: '',
     reset() {
       angles.length = 0;
       this.seen = 0;

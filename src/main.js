@@ -406,10 +406,7 @@ const showFov = () => {
   const waiting = lens.auto && lens.smoothed == null;
   // while it is still being worked out: how many usable frames so far, of those needed
   $('fovValue').textContent = `${fovInput.value}°${waiting ? ` (${estimator.frames}/${estimator.needed})` : lens.auto ? ' auto' : ''}`;
-  $('fovValue').title = waiting
-    ? estimator.seen && !lens.world ? 'The pose model gave no 3D landmarks, so the lens cannot be worked out here: set it by hand'
-      : 'Working out your lens. Only frames where your body has some depth count: reach toward the camera, or turn a little'
-    : '';
+  $('fovValue').title = lens.auto ? `Working the lens out from frames where your body has some depth. Latest frame: ${estimator.last || 'none yet'}` : '';
 };
 fovInput.value = localStorage.getItem('fov') ?? fovInput.value;
 fovAuto.checked = lens.auto;
