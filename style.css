@@ -188,3 +188,20 @@ select {
   z-index: 5;
 }
 .thumb.mirror { transform: scaleX(-1); }
+
+/* Link to the source, in the corner */
+.source {
+  position: fixed;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #e8e8ea;
+  background: rgba(20, 20, 24, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  z-index: 6;
+}
+.source:hover { color: #fff; background: rgba(40, 40, 46, 0.9); }
