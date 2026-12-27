@@ -33,7 +33,7 @@ const LEFT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 38
 const LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
 
-function synthFace(t, shift) {
+function synthFace(t, shift, drop = 0) {
   const wave = (speed, phase) => Math.max(0, Math.sin(t * speed + phase));
   const smile = wave(1.1, 0);
   const jaw = wave(0.8, 2) * 0.8;
@@ -41,7 +41,7 @@ function synthFace(t, shift) {
   const blink = Math.sin(t * 2.3) > 0.93 ? 1 : 0;
 
   const C = { x: 640, y: 270 };
-  const HEAD = { x: 640 + shift, y: 95, k: 0.58 }; // where the head goes on the figure, and its scale
+  const HEAD = { x: 640 + shift, y: 95 + drop, k: 0.58 }; // where the head goes on the figure, and its scale
   const a = 78;
   const b = 100;
   const lm = Array.from({ length: 478 }, () => ({ x: 0, y: 0 }));
@@ -93,80 +93,74 @@ function synthFace(t, shift) {
   return { face: lm, blend };
 }
 
-// The demo figure moonwalks on the spot. The move is worked out in 3D — X forward, Y down, Z toward the
-// figure's left — and projected at an angle, so the camera sees a three-quarter front view.
+// The demo figure does the side-to-side sway from the "Never Gonna Give You Up" video: weight shifting from
+// foot to foot with a knee bounce, the free heel lifting, and both bent arms swinging together across the
+// body against the hips. Every fourth bar it throws a point out to the side.
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const hands = [];
-  const VIEW = 0.84; // radians between the direction of travel and the image plane's horizontal
-  const [cv, sv] = [Math.cos(VIEW), Math.sin(VIEW)];
-  const ORIGIN = { x: 640, y: 470 }; // where the midpoint of the hips lands
-  const project = (p) => ({ x: ORIGIN.x + p.x * cv + p.z * sv, y: ORIGIN.y + p.y, z: p.z * cv - p.x * sv });
-  const set = (i, p3) => {
-    const p = project(p3);
-    pose[i] = { x: p.x / W, y: p.y / H, z: p.z / W, visibility: 1 };
-    return p;
-  };
+  // z is in image widths, negative toward the camera
+  const set = (i, p, z = 0) => (pose[i] = { x: p.x / W, y: p.y / H, z, visibility: 1 });
 
-  // Two beats per cycle. On each beat one foot lies flat and slides back while the other stands on its
-  // toes with the knee bent; then they swap.
-  const BEAT = 0.85;
-  const beat = t / BEAT;
-  const u = beat - Math.floor(beat);
-  const leftSlides = Math.floor(beat) % 2 === 0;
-  const ease = u * u * (3 - 2 * u);
-  const REACH = 78;
-  const GROUND = 384; // ankle height below the hip with the foot flat
-  const THIGH = 200;
-  const SHANK = 190;
+  const BEAT = 0.53; // about 113 beats per minute
+  const b = t / BEAT;
+  const sway = Math.sin(Math.PI * b); // +1: weight on the figure's left foot (image right)
+  const bounce = (1 - Math.cos(2 * Math.PI * b)) / 2; // dips once per beat
+  const bar = Math.floor(b / 4) % 4;
+  const inBar = (b % 4) / 4;
+  const pointing = bar === 3 ? Math.sin(Math.PI * inBar) ** 0.5 : 0; // 0 → 1 → 0 over the fourth bar
 
-  const leg = (side, slides) => {
+  const hipX = 640 + 26 * sway;
+  const hipY = 470 + 10 * bounce;
+  const chestX = 640 - 12 * sway; // shoulders counter the hips
+  const shoulderY = 195 + 10 * bounce;
+  const tilt = 12 * sway;
+
+  // Legs: the weighted leg is nearly straight, the free one bends its knee inward and lifts the heel
+  const leg = (side) => {
     const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
-    const z = side === 'left' ? 50 : -50;
-    const lift = slides ? 0 : Math.sin(Math.PI * u) ** 0.7; // heel raised on the standing leg
-    const x = slides ? REACH * (1 - 2 * ease) : -REACH * (1 - 2 * ease);
-    const A = { x: x - 22 * lift, y: GROUND - 46 * lift };
-    // Two-bone IK in the sagittal plane, knee pointing forward
-    const d = Math.min(Math.hypot(A.x, A.y), THIGH + SHANK - 1);
-    const a = (THIGH * THIGH - SHANK * SHANK + d * d) / (2 * d);
-    const h = Math.sqrt(Math.max(THIGH * THIGH - a * a, 0));
-    const dir = { x: A.x / d, y: A.y / d };
-    const K = { x: dir.x * a + dir.y * h, y: dir.y * a - dir.x * h };
-    set(hip, { x: 0, y: 0, z });
-    set(knee, { x: K.x, y: K.y, z });
-    set(ankle, { x: A.x, y: A.y, z });
-    set(heel, { x: A.x - 16, y: A.y + 24 - 6 * lift, z });
-    set(toe, { x: x + 46, y: GROUND + 30, z: z + 8 * Math.sign(z) });
+    const dir = side === 'left' ? 1 : -1;
+    const free = Math.max(0, -dir * sway); // 1 when the weight is on the other foot
+    const footX = 640 + dir * 62;
+    const H = { x: hipX + dir * 50, y: hipY - dir * 5 * sway };
+    const A = { x: footX - dir * 6 * free, y: 860 - 30 * free };
+    const K = { x: (H.x + A.x) / 2 + dir * 6 - dir * 30 * free, y: (H.y + A.y) / 2 + 6 - 8 * free };
+    set(hip, H);
+    set(knee, K, -0.05 * free - 0.02 * bounce);
+    set(ankle, A, 0.02 * free);
+    set(heel, { x: A.x - dir * 2, y: A.y + 24 }, 0.03 * free);
+    set(toe, { x: footX + dir * 30, y: 918 }, -0.03);
   };
-  leg('left', leftSlides);
-  leg('right', !leftSlides);
+  leg('left');
+  leg('right');
 
-  // Upper body: a slight forward lean, shoulders rocking with the beat, arms swinging against the legs
-  const swing = Math.cos(Math.PI * beat); // +1 when the left foot is forward
-  const rock = Math.sin(Math.PI * beat);
-  const LEAN = 26;
-  const arm = (side, phase) => {
+  // Arms: elbows bent, both forearms swinging the same way across the body
+  const arm = (side) => {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
-    const z = side === 'left' ? 95 : -95;
-    const S3 = { x: LEAN, y: -272 - 6 * phase * rock, z };
-    const up = -0.12 - 0.42 * phase * swing; // upper arm angle from straight down, + is forward
-    const fore = up + 0.55 + 0.25 * phase * swing; // forearm keeps a bent elbow
-    const E3 = { x: S3.x + 150 * Math.sin(up), y: S3.y + 150 * Math.cos(up), z: z * 1.12 };
-    const W3 = { x: E3.x + 138 * Math.sin(fore), y: E3.y + 138 * Math.cos(fore), z: z * 1.05 };
-    set(s, S3);
-    const E = set(e, E3);
-    const Wr = set(w, W3);
-    const len = Math.hypot(Wr.x - E.x, Wr.y - E.y) || 1;
-    const fd = { x: (Wr.x - E.x) / len, y: (Wr.y - E.y) / len };
-    hands.push(synthHand(Wr, fd, 46, side === 'left' ? 0.8 : -0.8, 0.45).map((p) => ({ x: p.x / W, y: p.y / H })));
+    const dir = side === 'left' ? 1 : -1;
+    const S = { x: chestX + dir * 95, y: shoulderY - dir * tilt };
+    const point = side === 'right' ? pointing : 0; // the figure's right arm does the point
+    // Angles from straight down, positive toward the figure's left (image right)
+    const upper = dir * 0.28 - 0.22 * sway + point * (-1.25 - (dir * 0.28 - 0.22 * sway));
+    const fore = -dir * 1.1 - 0.75 * sway + point * (-1.45 - (-dir * 1.1 - 0.75 * sway));
+    const ud = rot({ x: 0, y: 1 }, -upper);
+    const fd = rot({ x: 0, y: 1 }, -fore);
+    const E = at(S, ud, 150);
+    const Wr = at(E, fd, 138 * (1 - 0.25 * (1 - point))); // forearm points partly at the camera, so it looks shorter
+    set(s, S);
+    set(e, E, -0.03);
+    set(w, Wr, -0.16 + 0.1 * point);
+    // Loose fists while dancing; the hand opens for the point
+    hands.push(synthHand(Wr, fd, 46, dir * 0.85, 0.85 * (1 - point)).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
-  arm('left', 1);
-  arm('right', -1);
+  arm('left');
+  arm('right');
 
-  // Head landmarks the trunk uses
-  const HEAD_X = LEAN + 14;
-  set(0, { x: HEAD_X + 40, y: -362, z: 0 });
-  set(7, { x: HEAD_X, y: -374, z: 58 });
-  set(8, { x: HEAD_X, y: -374, z: -58 });
-  return { pose, hands, ...synthFace(t, (HEAD_X + 12) * cv) };
+  // Head: follows the chest and nods with the bounce
+  const headX = chestX - 10 * sway;
+  const headY = 8 * bounce;
+  set(0, { x: headX, y: 107 + headY }, -0.05);
+  set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
+  set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
+  return { pose, hands, ...synthFace(t, headX - 640, headY) };
 }
