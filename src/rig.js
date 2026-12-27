@@ -660,6 +660,14 @@ export function createRig(meta) {
           const widest = (state.eyeOpen[eye] = Math.max(gap, (state.eyeOpen[eye] ?? gap) * 0.9995));
           out.angles[`eye${eye}`] = clamp(1 - (gap - 0.05) / Math.max(widest * 0.9 - 0.05, 0.02), 0, 1);
         }
+        // A wink: the face model drags the open eye's lids part of the way with the closed one's. When
+        // one eye is clearly more closed than the other, what the open one shows is that drag, not a squint.
+        const [right, left] = [out.angles.eyeRight, out.angles.eyeLeft];
+        if (right != null && left != null) {
+          const apart = clamp((Math.abs(right - left) - 0.2) / 0.25, 0, 1);
+          if (right < left) out.angles.eyeRight = right * (1 - apart);
+          else out.angles.eyeLeft = left * (1 - apart);
+        }
       }
       out.angles.jaw = open;
       out.angles.jawSide = side / 12;
