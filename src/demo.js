@@ -142,18 +142,26 @@ export function demoFrame(t) {
     const dir = side === 'left' ? 1 : -1;
     const S = { x: chestX + dir * 95, y: shoulderY - dir * tilt };
     const point = side === 'right' ? pointing : 0; // the figure's right arm does the point
-    // Angles from straight down, positive toward the figure's left (image right)
-    const upper = dir * 0.28 - 0.22 * sway + point * (-1.25 - (dir * 0.28 - 0.22 * sway));
-    const fore = -dir * 1.1 - 0.75 * sway + point * (-1.45 - (-dir * 1.1 - 0.75 * sway));
-    const ud = rot({ x: 0, y: 1 }, -upper);
-    const fd = rot({ x: 0, y: 1 }, -fore);
-    const E = at(S, ud, 150);
-    const Wr = at(E, fd, 138 * (1 - 0.25 * (1 - point))); // forearm points partly at the camera, so it looks shorter
+    // Dancing: elbows stay by the ribs and the forearms point at the camera, so they look short. The two
+    // fists stay a body's width apart, travel side to side together against the hips, and pump up and
+    // down in turn.
+    const upper = dir * 0.2 - 0.14 * sway; // from straight down, positive toward the figure's left (image right)
+    const E0 = at(S, rot({ x: 0, y: 1 }, -upper), 150);
+    const W0 = { x: E0.x - dir * 30 - 46 * sway, y: E0.y - 42 - dir * 20 * sway - 8 * bounce };
+    // Pointing: the whole arm straightens out to the side, a little above horizontal
+    const out = rot({ x: 0, y: 1 }, 1.68);
+    const E1 = at(S, out, 150);
+    const W1 = at(E1, out, 138);
+    const mix = (a, c) => ({ x: a.x + (c.x - a.x) * point, y: a.y + (c.y - a.y) * point });
+    const E = mix(E0, E1);
+    const Wr = mix(W0, W1);
+    const len = Math.hypot(Wr.x - E.x, Wr.y - E.y) || 1;
+    const fd = { x: (Wr.x - E.x) / len, y: (Wr.y - E.y) / len };
     set(s, S);
-    set(e, E, -0.03);
-    set(w, Wr, -0.16 + 0.1 * point);
-    // Loose fists while dancing; the hand opens for the point
-    hands.push(synthHand(Wr, fd, 46, dir * 0.85, 0.85 * (1 - point)).map((p) => ({ x: p.x / W, y: p.y / H })));
+    set(e, E, -0.03 * (1 - point));
+    set(w, Wr, -0.2 * (1 - point));
+    // Fists while dancing; the hand opens for the point
+    hands.push(synthHand(Wr, fd, 40 + 6 * point, dir * 0.85, 0.9 * (1 - point)).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
   arm('left');
   arm('right');
