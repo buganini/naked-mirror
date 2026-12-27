@@ -151,7 +151,9 @@ export function trunk(t) {
 
   // Slightly behind the arms on a depth tie, so an arm hanging at the side stays visible
   const z = (SL.z + SR.z + HL.z + HR.z) / 4 + 0.08 * sw;
-  return { segment: { z, side: '', parts }, front, sw };
+  // Where the platysma (drawn with the face) attaches along each collarbone: [medial, lateral]
+  const clavicle = Object.fromEntries(SIDES.map((side) => [side, [tp(side, 0.04, 0.07), tp(side, 0.03, 0.3)]]));
+  return { segment: { z, side: '', parts }, front, sw, clavicle };
 }
 
 // Landmarks of the pelvis derived from the two hip joints. `up` points toward the head.

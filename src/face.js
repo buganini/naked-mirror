@@ -13,11 +13,12 @@ const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 
 const MANDIBLE = [361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132];
 
 // Per-side landmark indices. brow and top run from the outer end toward the midline.
+// Left comes first: it measures the neck stretch that both sides' platysma use.
 const SIDES = [
-  { tag: 'Right', label: 'right', eye: RIGHT_EYE, brow: [70, 63, 105, 66, 107], top: [54, 103, 67, 109], temple: [127, 162, 21, 54],
-    edge: 234, eyeOuter: 33, eyeInner: 133, eyeLow: 145, corner: 61, lip: 39, nostril: 98, jawAngle: 58, jawFront: 172 },
   { tag: 'Left', label: 'left', eye: LEFT_EYE, brow: [300, 293, 334, 296, 336], top: [284, 332, 297, 338], temple: [356, 389, 251, 284],
     edge: 454, eyeOuter: 263, eyeInner: 362, eyeLow: 374, corner: 291, lip: 269, nostril: 327, jawAngle: 288, jawFront: 397 },
+  { tag: 'Right', label: 'right', eye: RIGHT_EYE, brow: [70, 63, 105, 66, 107], top: [54, 103, 67, 109], temple: [127, 162, 21, 54],
+    edge: 234, eyeOuter: 33, eyeInner: 133, eyeLow: 145, corner: 61, lip: 39, nostril: 98, jawAngle: 58, jawFront: 172 }
 ];
 
 const DARK = '#2b241c';
@@ -36,7 +37,11 @@ function fillPoly(ctx, pts, fill, stroke, lineWidth = 1.5) {
 
 const scaled = (pts, k, c = centroid(pts)) => pts.map((p) => add(c, mul(sub(p, c), k)));
 
-export function faceParts(lm, blend) {
+// Resting jaw-to-collarbone distance (in face widths), learned slowly so neck movement shows as stretch
+let neckRest = null;
+
+// clavicle (optional): { left: [medial, lateral], right: [...] } points on the collarbones, from the trunk
+export function faceParts(lm, blend, clavicle) {
   const b = (name) => blend[name] ?? 0;
   const loop = (ids) => ids.map((i) => lm[i]);
   const F = Math.max(dist(lm[234], lm[454]), 1); // face width
@@ -79,6 +84,7 @@ export function faceParts(lm, blend) {
   // ----- Muscles -----
   const jawOpen = b('jawOpen');
   const smileAvg = (b('mouthSmileLeft') + b('mouthSmileRight')) / 2;
+  let neckStretch = 0;
 
   for (const sd of SIDES) {
     const T = sd.tag;
@@ -102,11 +108,21 @@ export function faceParts(lm, blend) {
       fibers: [0.2, 0.5, 0.8].map((t) => [lerp(archBack, zyg, t), lerp(jawA, jawB, t)]),
     })));
 
-    // Neck sheet running from the jaw down over the collarbone; tenses when the mouth is pulled wide
+    // Neck sheet from the jaw down over the collarbone. Tenses when the mouth corners or lower lip are pulled
+    // down or the jaw drops, and is stretched when the chin lifts away from the chest.
+    const chinSide = lerp(lm[sd.jawFront], lm[152], 0.75);
     const neck = (p, k) => add(add(p, mul(down, 0.38 * F)), mul(sub(p, lm[152]), k));
-    parts.push(musclePart(name('Platysma'), 0.5, (ctx) => drawSheet(ctx, [jawA, lm[sd.jawFront], lerp(lm[sd.jawFront], lm[152], 0.75), neck(lerp(lm[sd.jawFront], lm[152], 0.75), 0.1), neck(jawA, 0.12)], {
-      s: clamp(b(`mouthStretch${T}`) * 1.4 + b(`mouthFrown${T}`) * 0.6, -1, 1), shade: 0.85, lineWidth: lw,
-      fibers: [0, 0.5, 1].map((t) => [lerp(jawA, lm[sd.jawFront], t), neck(lerp(jawA, lm[sd.jawFront], t), 0.12)]),
+    const [lowMedial, lowLateral] = clavicle ? clavicle[sd.label] : [neck(chinSide, 0.1), neck(jawA, 0.12)];
+    let sNeck = b(`mouthStretch${T}`) * 1.2 + b(`mouthFrown${T}`) * 0.9 + b(`mouthLowerDown${T}`) * 0.8 + jawOpen * 0.6;
+    if (clavicle && sd.label === 'left') {
+      const len = dist(lm[152], lerp(clavicle.left[0], clavicle.right[0], 0.5)) / F;
+      neckRest = neckRest === null ? len : neckRest + (len - neckRest) * 0.01;
+      neckStretch = clamp((len / neckRest - 1) * 5, -1, 1);
+    }
+    if (clavicle) sNeck -= neckStretch;
+    parts.push(musclePart(name('Platysma'), 0.5, (ctx) => drawSheet(ctx, [jawA, lm[sd.jawFront], chinSide, lowMedial, lowLateral], {
+      s: clamp(sNeck, -1, 1), shade: 0.85, lineWidth: lw,
+      fibers: [0, 0.33, 0.66, 1].map((t) => [lerp(jawA, chinSide, t), lerp(lowLateral, lowMedial, t)]),
     })));
     // Deep cheek muscle: presses the cheek against the teeth, stretched when the cheeks puff out
     parts.push(musclePart(name('Buccinator'), 1.5, (ctx) => drawMuscle(ctx, lerp(jawA, zyg, 0.55), corner, 0.03 * F, {

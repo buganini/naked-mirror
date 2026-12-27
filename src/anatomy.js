@@ -428,6 +428,7 @@ export function createRenderer() {
 
     // Trunk and legs
     let faceZ = Infinity; // with no trunk to compare against, the face goes behind everything
+    let clavicle = null;
     if (pose && (want.torso || want.legs)) {
       const vis = (i) => (pose[i].visibility ?? 1) > 0.5;
       const shouldersOk = vis(11) && vis(12);
@@ -460,6 +461,7 @@ export function createRenderer() {
           });
           segments.push(tr.segment);
           faceZ = tr.segment.z - 1; // the face sits just in front of the trunk
+          if (tr.front) clavicle = tr.clavicle;
           posePts.push(SL, SR, HL, HR);
         }
         if (want.legs && hipsOk) {
@@ -482,7 +484,7 @@ export function createRenderer() {
       }
     }
 
-    if (facePts) segments.push({ z: faceZ, side: '', parts: faceParts(facePts, blend ?? {}) });
+    if (facePts) segments.push({ z: faceZ, side: '', parts: faceParts(facePts, blend ?? {}, clavicle) });
     for (const arm of arms) {
       arm.g = armGeom(arm, armState[arm.side]);
       for (const seg of armParts(arm.g)) segments.push({ ...seg, side: arm.side });
