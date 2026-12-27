@@ -572,6 +572,8 @@ export function createRig(meta) {
                 const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
                 const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
                 radius = multiply(ulna, turnAbout(j.radialHead, atlasAxis, roll * sense));
+                // the flesh between elbow and wrist goes part of the way round (see the model loader)
+                [1 / 3, 2 / 3].forEach((share, n) => put(`${side} forearm twist ${n + 1}`, multiply(ulna, turnAbout(j.radialHead, atlasAxis, roll * sense * share))));
                 out.angles[`${side} pronation`] = roll;
               }
               put(`${side} radius`, radius);
