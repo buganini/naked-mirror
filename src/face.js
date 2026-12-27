@@ -15,9 +15,9 @@ const MANDIBLE = [361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 15
 // Per-side landmark indices. brow and top run from the outer end toward the midline.
 const SIDES = [
   { tag: 'Right', label: 'right', eye: RIGHT_EYE, brow: [70, 63, 105, 66, 107], top: [54, 103, 67, 109], temple: [127, 162, 21, 54],
-    edge: 234, eyeOuter: 33, eyeLow: 145, corner: 61, lip: 39, nostril: 98, jawAngle: 58, jawFront: 172 },
+    edge: 234, eyeOuter: 33, eyeInner: 133, eyeLow: 145, corner: 61, lip: 39, nostril: 98, jawAngle: 58, jawFront: 172 },
   { tag: 'Left', label: 'left', eye: LEFT_EYE, brow: [300, 293, 334, 296, 336], top: [284, 332, 297, 338], temple: [356, 389, 251, 284],
-    edge: 454, eyeOuter: 263, eyeLow: 374, corner: 291, lip: 269, nostril: 327, jawAngle: 288, jawFront: 397 },
+    edge: 454, eyeOuter: 263, eyeInner: 362, eyeLow: 374, corner: 291, lip: 269, nostril: 327, jawAngle: 288, jawFront: 397 },
 ];
 
 const DARK = '#2b241c';
@@ -102,6 +102,26 @@ export function faceParts(lm, blend) {
       fibers: [0.2, 0.5, 0.8].map((t) => [lerp(archBack, zyg, t), lerp(jawA, jawB, t)]),
     })));
 
+    // Neck sheet running from the jaw down over the collarbone; tenses when the mouth is pulled wide
+    const neck = (p, k) => add(add(p, mul(down, 0.38 * F)), mul(sub(p, lm[152]), k));
+    parts.push(musclePart(name('Platysma'), 0.5, (ctx) => drawSheet(ctx, [jawA, lm[sd.jawFront], lerp(lm[sd.jawFront], lm[152], 0.75), neck(lerp(lm[sd.jawFront], lm[152], 0.75), 0.1), neck(jawA, 0.12)], {
+      s: clamp(b(`mouthStretch${T}`) * 1.4 + b(`mouthFrown${T}`) * 0.6, -1, 1), shade: 0.85, lineWidth: lw,
+      fibers: [0, 0.5, 1].map((t) => [lerp(jawA, lm[sd.jawFront], t), neck(lerp(jawA, lm[sd.jawFront], t), 0.12)]),
+    })));
+    // Deep cheek muscle: presses the cheek against the teeth, stretched when the cheeks puff out
+    parts.push(musclePart(name('Buccinator'), 1.5, (ctx) => drawMuscle(ctx, lerp(jawA, zyg, 0.55), corner, 0.03 * F, {
+      ta: 0.02, tb: 0.06, s: clamp(b(`mouthPress${T}`) + b(`mouthDimple${T}`) - b('cheekPuff') * 1.2, -1, 1), shade: 0.82,
+    })));
+    parts.push(musclePart(name('Levator anguli oris'), 1.8, (ctx) => drawMuscle(ctx, add(lerp(infraorbital, lm[sd.nostril], 0.5), mul(down, 0.03 * F)), corner, 0.016 * F, {
+      ta: 0.03, tb: 0.1, s: clamp(b(`mouthSmile${T}`) * 0.9 - b(`mouthFrown${T}`) * 0.8, -1, 1), shade: 0.85,
+    })));
+    parts.push(musclePart(name('Levator labii superioris alaeque nasi'), 3, (ctx) => drawMuscle(ctx, lerp(lm[168], lm[sd.eyeInner], 0.6), lerp(lm[sd.nostril], lm[sd.lip], 0.45), 0.012 * F, {
+      ta: 0.04, tb: 0.1, s: clamp(b(`noseSneer${T}`) * 1.6 + b(`mouthUpperUp${T}`) * 0.4, -1, 1), shade: 1.1,
+    })));
+    parts.push(musclePart(name('Depressor supercilii'), 3, (ctx) => drawMuscle(ctx, lm[sd.brow[4]], lerp(lm[168], lm[sd.eyeInner], 0.45), 0.011 * F, {
+      ta: 0.05, tb: 0.05, s: clamp(b(`browDown${T}`) * 1.4 - b('browInnerUp'), -1, 1), shade: 1.1,
+    })));
+
     // Forehead: raises the eyebrow
     const brow = loop(sd.brow);
     const top = [...loop(sd.top), lm[10]];
@@ -150,6 +170,9 @@ export function faceParts(lm, blend) {
   const side = perp(down);
   parts.push(musclePart('Procerus', 3, (ctx) => drawMuscle(ctx, lerp(lm[168], lm[6], 0.5), lerp(lm[9], lm[10], 0.25), 0.022 * F, {
     ta: 0.03, tb: 0.05, s: clamp((b('browDownLeft') + b('browDownRight')) * 0.7 - b('browInnerUp'), -1, 1),
+  })));
+  parts.push(musclePart('Depressor septi nasi', 3, (ctx) => drawMuscle(ctx, lerp(lm[4], lm[0], 0.3), lerp(lm[4], lm[0], 0.9), 0.012 * F, {
+    ta: 0.03, tb: 0.05, s: clamp((b('noseSneerLeft') + b('noseSneerRight')) * 0.6 + b('mouthFunnel') * 0.5, -1, 1), shade: 1.1,
   })));
   parts.push(musclePart('Mentalis', 2, (ctx) => [-1, 1].map((k) =>
     drawMuscle(ctx, add(lerp(lm[17], lm[152], 0.15), mul(side, k * 0.035 * F)), add(lerp(lm[17], lm[152], 0.85), mul(side, k * 0.02 * F)), 0.02 * F, {

@@ -33,12 +33,16 @@ const setStatus = (msg) => {
   statusEl.hidden = !msg;
 };
 
-const regions = () => ({ arms: $('optArms').checked, face: $('optFace').checked });
+const REGIONS = { arms: 'Arms & hands', torso: 'Torso', legs: 'Legs & feet', face: 'Face' };
+const regionInput = (key) => $('opt' + key[0].toUpperCase() + key.slice(1));
+const regions = () => Object.fromEntries(Object.keys(REGIONS).map((key) => [key, regionInput(key).checked]));
 
 function options() {
   return {
     bones: $('optBones').checked,
     muscles: $('optMuscles').checked,
+    ligaments: $('optLigaments').checked,
+    regions: regions(),
     points: $('optPoints').checked,
     muscleAlpha: $('optAlpha').value / 100,
     hovered: hovered?.id,
@@ -74,14 +78,13 @@ async function createTask(pick, modelAssetPath, extra) {
   }
 }
 
-const detectors = { arms: null, face: null };
-const loading = { arms: null, face: null };
+// One entry per model: the pose model serves arms, torso and legs; the hand model only the arms
+const detectors = { pose: null, hands: null, face: null };
+const loading = { pose: null, hands: null, face: null };
 const loaders = {
-  arms: async () => ({
-    pose: await createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1 }),
-    hands: await createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
-  }),
-  face: async () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
+  pose: () => createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1 }),
+  hands: () => createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
+  face: () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
 };
 
 function ensureDetector(region) {
@@ -143,15 +146,17 @@ function startDemo() {
 function detect(now) {
   const want = regions();
   const out = {};
+  if (want.arms || want.torso || want.legs) {
+    if (detectors.pose) out.pose = detectors.pose.detectForVideo(video, now).landmarks[0] ?? null;
+    else ensureDetector('pose');
+  }
   if (want.arms) {
-    if (detectors.arms) {
-      const pose = detectors.arms.pose.detectForVideo(video, now);
-      const hands = detectors.arms.hands.detectForVideo(video, now);
-      out.pose = pose.landmarks[0] ?? null;
+    if (detectors.hands) {
+      const hands = detectors.hands.detectForVideo(video, now);
       out.hands = hands.landmarks;
       // The hand model labels handedness as if the image were mirrored; ours is not, so swap
       out.handSides = (hands.handedness ?? []).map((h) => (h[0]?.categoryName === 'Left' ? 'right' : 'left'));
-    } else ensureDetector('arms');
+    } else ensureDetector('hands');
   }
   if (want.face) {
     if (detectors.face) {
@@ -171,14 +176,8 @@ function frame(now) {
     }
     renderer.render(ctx, canvas.width, canvas.height, lastResult, options());
   } else if (mode === 'demo') {
-    const want = regions();
     const d = demoFrame(now / 1000);
-    renderer.render(ctx, canvas.width, canvas.height, {
-      pose: want.arms ? d.pose : null,
-      hands: want.arms ? d.hands : [],
-      face: want.face ? d.face : null,
-      blend: d.blend,
-    }, options());
+    renderer.render(ctx, canvas.width, canvas.height, { ...d, face: regions().face ? d.face : null }, options());
   }
   requestAnimationFrame(frame);
 }
@@ -242,11 +241,10 @@ document.addEventListener('pointerdown', (e) => {
 });
 // Show what is ticked in the Regions menu on its button
 function syncRegionSummary() {
-  const names = [$('optArms').checked && 'Arms & hands', $('optFace').checked && 'Face'].filter(Boolean);
-  $('regionSummary').textContent = names.length ? names.join(' + ') : 'None';
+  const names = Object.keys(REGIONS).filter((key) => regionInput(key).checked).map((key) => REGIONS[key]);
+  $('regionSummary').textContent = names.length === Object.keys(REGIONS).length ? 'Whole body' : names.length ? names.join(' + ') : 'None';
 }
-$('optArms').addEventListener('change', syncRegionSummary);
-$('optFace').addEventListener('change', syncRegionSummary);
+for (const key of Object.keys(REGIONS)) regionInput(key).addEventListener('change', syncRegionSummary);
 syncRegionSummary();
 
 // Muscle opacity: the button cycles through presets, the slider fine-tunes

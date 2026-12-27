@@ -12,6 +12,7 @@
   {
     "imports": {
       "./src/anatomy.js": "./src/anatomy.js?v=__VERSION__",
+      "./src/body.js": "./src/body.js?v=__VERSION__",
       "./src/demo.js": "./src/demo.js?v=__VERSION__",
       "./src/draw.js": "./src/draw.js?v=__VERSION__",
       "./src/face.js": "./src/face.js?v=__VERSION__"
@@ -43,6 +44,8 @@
         <summary>Regions: <span id="regionSummary"></span></summary>
         <div class="panel">
           <label><input type="checkbox" id="optArms" checked> Arms &amp; hands</label>
+          <label><input type="checkbox" id="optTorso" checked> Torso</label>
+          <label><input type="checkbox" id="optLegs" checked> Legs &amp; feet</label>
           <label><input type="checkbox" id="optFace" checked> Face</label>
         </div>
       </details>
@@ -52,6 +55,7 @@
           <label><input type="checkbox" id="optVideo" checked> Video</label>
           <label><input type="checkbox" id="optBones" checked> Bones</label>
           <label><input type="checkbox" id="optMuscles" checked> Muscles</label>
+          <label><input type="checkbox" id="optLigaments" checked> Ligaments</label>
           <label><input type="checkbox" id="optPoints"> Landmarks</label>
         </div>
       </details>

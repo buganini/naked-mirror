@@ -23,6 +23,7 @@ const TENDON = '#e9e1d0';
 // A drawable part. Within a body segment, parts are painted in ascending layer order (bone = 0).
 export const bonePart = (name, layer, draw) => ({ name, layer, muscle: false, draw });
 export const musclePart = (name, layer, draw) => ({ name, layer, muscle: true, draw });
+export const ligamentPart = (name, layer, draw) => ({ name, layer, ligament: true, draw });
 
 // ---------- Muscle colour ----------
 // state s in [-1, 1]: +1 = contracted (shortened) → red, -1 = stretched (lengthened) → blue, 0 = resting.
@@ -80,6 +81,39 @@ export function drawBlob(ctx, p, r) {
   ctx.strokeStyle = BONE_EDGE;
   ctx.lineWidth = Math.max(1, r * 0.25);
   ctx.fill(path);
+  ctx.stroke(path);
+  return path;
+}
+
+// Curved bone (rib, clavicle…): a polyline stroked as a band of width w
+export function drawBand(ctx, pts, w, fill = BONE_FILL, edge = BONE_EDGE) {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const [extra, color] of [[Math.max(1.5, w * 0.3), edge], [0, fill]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w + extra;
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+  }
+  const side = (sign) => pts.map((p, i) => {
+    const n = perp(unit(sub(pts[Math.min(i + 1, pts.length - 1)], pts[Math.max(i - 1, 0)])));
+    return add(p, mul(n, sign * w * 0.65));
+  });
+  return polyPath([...side(1), ...side(-1).reverse()]);
+}
+
+// Ligament: a pale band along a polyline
+export const drawLigament = (ctx, pts, w) => drawBand(ctx, pts, Math.max(1.5, w), '#cfe6ee', '#4f7482');
+
+// Flat bone drawn as a filled polygon
+export function drawPlate(ctx, pts, fill = BONE_FILL, lineWidth = 1.5) {
+  const path = polyPath(pts);
+  ctx.fillStyle = fill;
+  ctx.fill(path);
+  ctx.strokeStyle = BONE_EDGE;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = 'round';
   ctx.stroke(path);
   return path;
 }

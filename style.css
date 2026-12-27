@@ -40,16 +40,15 @@ main {
 .intro {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(560px, calc(100vw - 24px));
+  left: max(12px, env(safe-area-inset-left));
+  width: min(290px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 10px 20px 14px;
   border-radius: 18px;
-  text-align: center;
+  text-align: left;
   background: rgba(11, 13, 16, 0.72);
   backdrop-filter: blur(8px);
 }
@@ -140,6 +139,7 @@ button.primary:hover { background: #dd4a3e; }
 .menu summary:hover, .menu[open] summary { background: #252a32; }
 .menu .panel {
   position: absolute;
+  white-space: nowrap;
   bottom: calc(100% + 8px);
   left: 0;
   display: flex;

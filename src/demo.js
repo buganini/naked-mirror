@@ -1,7 +1,7 @@
 // Demo for when there is no camera: generates animated synthetic landmarks in MediaPipe's output format.
 
 const W = 1280;
-const H = 720;
+const H = 960;
 export const DEMO_SIZE = { width: W, height: H };
 
 const rot = (v, a) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
@@ -40,11 +40,12 @@ function synthFace(t) {
   const browUp = wave(0.9, 4);
   const blink = Math.sin(t * 2.3) > 0.93 ? 1 : 0;
 
-  const C = { x: 640, y: 270 }; // low enough to clear the welcome card
+  const C = { x: 640, y: 270 };
+  const HEAD = { x: 640, y: 95, k: 0.58 }; // where the head goes on the figure, and its scale
   const a = 78;
   const b = 100;
   const lm = Array.from({ length: 478 }, () => ({ x: 0, y: 0 }));
-  const set = (i, x, y) => (lm[i] = { x: x / W, y: y / H });
+  const set = (i, x, y) => (lm[i] = { x: (HEAD.x + (x - C.x) * HEAD.k) / W, y: (HEAD.y + (y - C.y) * HEAD.k) / H });
 
   OVAL.forEach((id, k) => {
     const th = (2 * Math.PI * k) / OVAL.length;
@@ -92,7 +93,7 @@ export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const set = (i, p) => (pose[i] = { x: p.x / W, y: p.y / H, visibility: 1 });
   const hands = [];
-  const U = 190;
+  const U = 150;
 
   const arm = (side, S, upperAngle, elbowAngle, pron, curl) => {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
@@ -103,13 +104,38 @@ export function demoFrame(t) {
     set(s, S);
     set(e, E);
     set(w, Wr);
-    hands.push(synthHand(Wr, fd, 62, pron, curl).map((p) => ({ x: p.x / W, y: p.y / H })));
+    hands.push(synthHand(Wr, fd, 48, pron, curl).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
 
   const k = (Math.sin(t * 1.6) + 1) / 2;
   // The person's left arm is on the right of the unmirrored frame: repeated elbow flexion
-  arm('left', { x: 780, y: 425 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
+  arm('left', { x: 735, y: 195 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
   // Right arm: raised, flipping the palm
-  arm('right', { x: 500, y: 425 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
+  arm('right', { x: 545, y: 195 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
+
+  // Head landmarks the trunk uses, hips, and legs: the left leg stands, the right one lifts its knee
+  set(0, { x: 640, y: 107 });
+  set(7, { x: 685, y: 95 });
+  set(8, { x: 595, y: 95 });
+  set(23, { x: 690, y: 470 });
+  set(24, { x: 590, y: 470 });
+  const standing = (hip, knee, ankle, heel, toe, x, dir) => {
+    set(knee, { x: x + dir * 4, y: 670 });
+    set(ankle, { x: x + dir * 6, y: 860 });
+    set(heel, { x: x + dir * 4, y: 884 });
+    set(toe, { x: x + dir * 34, y: 918 });
+  };
+  standing(23, 25, 27, 29, 31, 690, 1);
+  const lift = (Math.sin(t * 1.2) + 1) / 2;
+  const hipR = { x: 590, y: 470 };
+  const thighDir = rot({ x: 0, y: 1 }, 0.1 + lift * 0.9);
+  const kneeR = at(hipR, thighDir, 200);
+  const shankDir = rot(thighDir, -lift * 1.5);
+  const ankleR = at(kneeR, shankDir, 190);
+  const footDir = rot(shankDir, 1.2);
+  set(26, kneeR);
+  set(28, ankleR);
+  set(30, at(ankleR, shankDir, 22));
+  set(32, at(at(ankleR, shankDir, 22), footDir, 55));
   return { pose, hands, ...synthFace(t) };
 }
