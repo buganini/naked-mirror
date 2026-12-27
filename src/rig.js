@@ -257,7 +257,10 @@ export function createRig(meta) {
       HR = P(POSE.hipR);
     } else {
       // Hips out of frame: a level pelvis straight below the shoulders
-      const hipsMid = [shoulders0[0], shoulders0[1] - atlasTorso * k, 0];
+      // (below where the shoulders will be once they are brought to the hips' depth, which is not
+      // straight below where they are now: through a lens the two differ, and the trunk would slant)
+      const above = body ? pixel(shoulders0) : shoulders0;
+      const hipsMid = [above[0], above[1] - atlasTorso * k, 0];
       const half = (len(sub(J.left.hip, J.right.hip)) * k) / 2;
       const side = Math.sign(SL0[0] - SR0[0]) || 1;
       HL = add(hipsMid, v(side * half, 0, 0));
