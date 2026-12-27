@@ -44,7 +44,7 @@ function setStageSize(w, h) {
 
 async function loadDetectors() {
   if (detectors) return detectors;
-  setStatus('載入偵測模型中…');
+  setStatus('Loading detection models…');
   const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
   const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
   const create = async (delegate) => ({
@@ -75,9 +75,9 @@ function stopCamera() {
 
 async function startCamera() {
   try {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('此瀏覽器不支援攝影機(需要 HTTPS 或 localhost)');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera is not available in this browser (requires HTTPS or localhost)');
     stopCamera();
-    setStatus('請允許使用攝影機…');
+    setStatus('Please allow camera access…');
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -95,7 +95,7 @@ async function startCamera() {
   } catch (err) {
     console.error(err);
     stopCamera();
-    setStatus(`無法啟動:${err.message ?? err}`);
+    setStatus(`Could not start: ${err.message ?? err}`);
   }
 }
 
@@ -106,7 +106,7 @@ function startDemo() {
   mode = 'demo';
   intro.hidden = true;
   document.body.classList.add('running');
-  setStatus('示範動畫(未使用攝影機)');
+  setStatus('Demo animation (camera not in use)');
 }
 
 function frame(now) {
@@ -139,7 +139,7 @@ $('optVideo').addEventListener('change', (e) => stage.classList.toggle('no-video
 const ALPHA_PRESETS = [100, 60, 30];
 const alphaInput = $('optAlpha');
 const alphaBtn = $('btnAlpha');
-const syncAlphaLabel = () => (alphaBtn.textContent = `肌肉 ${alphaInput.value}%`);
+const syncAlphaLabel = () => (alphaBtn.textContent = `Muscle ${alphaInput.value}%`);
 function cycleAlpha() {
   const cur = Number(alphaInput.value);
   // Pick the next preset more transparent than the current value; wrap back to opaque at the end
