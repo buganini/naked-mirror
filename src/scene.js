@@ -280,15 +280,15 @@ export function createRenderer(glCanvas) {
       scene.add(mesh);
       // The segment carrying most of the part decides whether the part is on screen
       const tally = new Float32Array(meta.segments.length);
-      for (let k = 0; k < part.vertices; k++) {
-        tally[part.skinIndex[k * 4]] += part.skinWeight[k * 4];
-        tally[part.skinIndex[k * 4 + 1]] += part.skinWeight[k * 4 + 1];
-      }
+      for (let k = 0; k < part.vertices * 4; k++) tally[part.skinIndex[k]] += part.skinWeight[k];
+      // …and every segment it hangs on at all is kept, so that it can be left out when one of them has
+      // nowhere to be (a tendon would otherwise be drawn out to wherever that segment was last)
+      const hangsOn = [...tally.keys()].filter((i) => tally[i] > part.vertices * 0.02).map((i) => meta.segments[i].name);
       const { base, side } = splitName(part.name);
       return {
         mesh, part, material, pickMaterial, base, side,
         id: part.id, name: capital(base), label: side ? `${capital(base)} · ${side}` : capital(base),
-        kind: part.kind, shade: shadeOf(base), mainSegment: meta.segments[tally.indexOf(Math.max(...tally))].name,
+        kind: part.kind, shade: shadeOf(base), mainSegment: meta.segments[tally.indexOf(Math.max(...tally))].name, hangsOn,
       };
     });
   }).catch((err) => {
@@ -339,7 +339,7 @@ export function createRenderer(glCanvas) {
     placedField = solved?.faceField ? registerField(solved.faceField, faceBoxes) : null;
     for (const item of meshes) {
       // (`hidden`: segments the rig has nothing to hang on this frame, as when only a hand is in view)
-      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !solved.hidden?.has(item.mainSegment);
+      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !(solved.hidden && item.hangsOn.some((name) => solved.hidden.has(name)));
       item.mesh.visible = !!shown;
       if (!shown) continue;
       const m = item.material;

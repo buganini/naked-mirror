@@ -174,9 +174,9 @@ export function createRig(meta) {
     // A hand with no arm to hang it on: the hand model found it, but the pose model has no wrist for it
     // (only the hand is in the picture, or the arm is out of frame). It is drawn where its own landmarks
     // are, sized as it looks, and as far from the camera as that size puts it once the body's scale is
-    // known. Which hand it is comes from the hand model, whose "Left" and "Right" are for a mirrored
-    // picture and so the other way round here.
-    const sideOf = (n) => (handedness?.[n] === 'Left' ? 'right' : handedness?.[n] === 'Right' ? 'left' : null);
+    // known. Which hand it is comes from the hand model (its "Right" is the person's right hand: checked
+    // against a frame where the pose model had the same hand's wrist).
+    const sideOf = (n) => (handedness?.[n] === 'Left' ? 'left' : handedness?.[n] === 'Right' ? 'right' : null);
     const freeHand = (to, hand, side) => {
       const j = J[side];
       const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
@@ -192,7 +192,9 @@ export function createRig(meta) {
       const size = Math.max(len(palm) / len(atlasPalm), len(sub(index, pinky)) / len(atlasKnuckles));
       const handMatrix = segmentMatrix(frame(atlasPalm, atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), wrist, size, size);
       to.matrices[segIndex[`${side} hand`]] = handMatrix;
+      let curl = 0; // how far the fingers are closed, which is what colours the hand's muscles
       for (const [finger, first] of FINGERS) {
+        if (finger !== 'thumb') curl += angle(sub(H(first + 2), H(first + 1)), sub(H(first), H(0))) / 4;
         let from = null;
         for (let n = 0; n < 3; n++) {
           const name = `${side} ${finger} ${n}`;
@@ -204,6 +206,7 @@ export function createRig(meta) {
           from = add(from, mul(unit(way), len(sub(seg.b, seg.a)) * size));
         }
       }
+      to.angles[`${side} grip`] = curl;
       return { wrist, size };
     };
     // the segments a hand is made of (everything else of the body is hidden while only hands are drawn)
