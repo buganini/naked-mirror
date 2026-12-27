@@ -6,6 +6,7 @@ const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSI
 const MODEL_BASE = 'https://storage.googleapis.com/mediapipe-models';
 const POSE_MODEL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`;
 const HAND_MODEL = `${MODEL_BASE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
+const FACE_MODEL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
@@ -14,18 +15,23 @@ const canvas = $('overlay');
 const ctx = canvas.getContext('2d');
 const statusEl = $('status');
 const intro = $('intro');
+const tooltip = $('tooltip');
+const selectionEl = $('selection');
 
-const render = createRenderer();
+const renderer = createRenderer();
 let mode = 'idle'; // idle | camera | demo
 let facing = 'user';
-let detectors = null;
 let lastVideoTime = -1;
-let lastResult = { pose: null, hands: [], sides: [] };
+let lastResult = {};
+let hovered = null; // { id, label }
+let selected = null;
 
 const setStatus = (msg) => {
   statusEl.textContent = msg;
   statusEl.hidden = !msg;
 };
+
+const regions = () => ({ arms: $('optArms').checked, face: $('optFace').checked });
 
 function options() {
   return {
@@ -33,6 +39,8 @@ function options() {
     muscles: $('optMuscles').checked,
     points: $('optPoints').checked,
     muscleAlpha: $('optAlpha').value / 100,
+    hovered: hovered?.id,
+    selected: selected?.id,
   };
 }
 
@@ -42,31 +50,54 @@ function setStageSize(w, h) {
   stage.style.setProperty('--ar', (w / h).toFixed(4));
 }
 
-async function loadDetectors() {
-  if (detectors) return detectors;
-  setStatus('Loading detection models…');
-  const { FilesetResolver, PoseLandmarker, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
-  const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
-  const create = async (delegate) => ({
-    pose: await PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: POSE_MODEL, delegate },
-      runningMode: 'VIDEO',
-      numPoses: 1,
-    }),
-    hands: await HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: HAND_MODEL, delegate },
-      runningMode: 'VIDEO',
-      numHands: 2,
-    }),
-  });
+// ---------- Detectors (each region's models load the first time it is needed) ----------
+
+let visionPromise = null;
+function loadVision() {
+  visionPromise ??= (async () => {
+    const lib = await import(`${MP_BASE}/vision_bundle.mjs`);
+    return { lib, fileset: await lib.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`) };
+  })();
+  return visionPromise;
+}
+
+async function createTask(pick, modelAssetPath, extra) {
+  const { lib, fileset } = await loadVision();
+  const make = (delegate) => pick(lib).createFromOptions(fileset, { baseOptions: { modelAssetPath, delegate }, runningMode: 'VIDEO', ...extra });
   try {
-    detectors = await create('GPU');
+    return await make('GPU');
   } catch (err) {
     console.warn('GPU delegate failed, falling back to CPU', err);
-    detectors = await create('CPU');
+    return make('CPU');
   }
-  return detectors;
 }
+
+const detectors = { arms: null, face: null };
+const loading = { arms: null, face: null };
+const loaders = {
+  arms: async () => ({
+    pose: await createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1 }),
+    hands: await createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
+  }),
+  face: async () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
+};
+
+function ensureDetector(region) {
+  if (detectors[region] || loading[region]) return;
+  setStatus('Loading detection models…');
+  loading[region] = loaders[region]()
+    .then((d) => {
+      detectors[region] = d;
+      if (!Object.values(loading).some(Boolean) || Object.keys(loading).every((k) => !loading[k] || detectors[k])) setStatus('');
+    })
+    .catch((err) => {
+      console.error(err);
+      setStatus(`Could not load models: ${err.message ?? err}`);
+    })
+    .finally(() => (loading[region] = null));
+}
+
+// ---------- Camera / demo ----------
 
 function stopCamera() {
   video.srcObject?.getTracks().forEach((t) => t.stop());
@@ -86,11 +117,10 @@ async function startCamera() {
     await video.play();
     setStageSize(video.videoWidth, video.videoHeight);
     stage.classList.toggle('mirror', facing === 'user');
-    await loadDetectors();
     lastVideoTime = -1;
+    lastResult = {};
     mode = 'camera';
     intro.hidden = true;
-    document.body.classList.add('running');
     setStatus('');
   } catch (err) {
     console.error(err);
@@ -104,38 +134,118 @@ function startDemo() {
   setStageSize(DEMO_SIZE.width, DEMO_SIZE.height);
   stage.classList.remove('mirror');
   mode = 'demo';
-  intro.hidden = true;
-  document.body.classList.add('running');
-  setStatus('Demo animation (camera not in use)');
+  intro.hidden = false; // the welcome card sits on top of the demo
+  setStatus('');
+}
+
+function detect(now) {
+  const want = regions();
+  const out = {};
+  if (want.arms) {
+    if (detectors.arms) {
+      const pose = detectors.arms.pose.detectForVideo(video, now);
+      const hands = detectors.arms.hands.detectForVideo(video, now);
+      out.pose = pose.landmarks[0] ?? null;
+      out.hands = hands.landmarks;
+      // The hand model labels handedness as if the image were mirrored; ours is not, so swap
+      out.handSides = (hands.handedness ?? []).map((h) => (h[0]?.categoryName === 'Left' ? 'right' : 'left'));
+    } else ensureDetector('arms');
+  }
+  if (want.face) {
+    if (detectors.face) {
+      const face = detectors.face.detectForVideo(video, now);
+      out.face = face.faceLandmarks[0] ?? null;
+      out.blend = Object.fromEntries((face.faceBlendshapes?.[0]?.categories ?? []).map((c) => [c.categoryName, c.score]));
+    } else ensureDetector('face');
+  }
+  return out;
 }
 
 function frame(now) {
-  if (mode === 'camera' && video.readyState >= 2 && detectors) {
+  if (mode === 'camera' && video.readyState >= 2) {
     if (video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
-      const pose = detectors.pose.detectForVideo(video, now);
-      const hands = detectors.hands.detectForVideo(video, now);
-      // The hand model labels handedness as if the image were mirrored; ours is not, so swap
-      const sides = (hands.handedness ?? []).map((h) => (h[0]?.categoryName === 'Left' ? 'right' : 'left'));
-      lastResult = { pose: pose.landmarks[0] ?? null, hands: hands.landmarks, sides };
+      lastResult = detect(now);
     }
-    render(ctx, canvas.width, canvas.height, lastResult.pose, lastResult.hands, options(), lastResult.sides);
+    renderer.render(ctx, canvas.width, canvas.height, lastResult, options());
   } else if (mode === 'demo') {
-    const { pose, hands } = demoFrame(now / 1000);
-    render(ctx, canvas.width, canvas.height, pose, hands, options());
+    const want = regions();
+    const d = demoFrame(now / 1000);
+    renderer.render(ctx, canvas.width, canvas.height, {
+      pose: want.arms ? d.pose : null,
+      hands: want.arms ? d.hands : [],
+      face: want.face ? d.face : null,
+      blend: d.blend,
+    }, options());
   }
   requestAnimationFrame(frame);
 }
 
+// ---------- Hover and selection ----------
+
+function pickAt(e) {
+  const rect = canvas.getBoundingClientRect();
+  let x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+  const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+  if (stage.classList.contains('mirror')) x = canvas.width - x;
+  return renderer.pick(x, y);
+}
+
+function showSelection() {
+  selectionEl.textContent = selected ? selected.label : '';
+  selectionEl.hidden = !selected;
+}
+
+stage.addEventListener('pointermove', (e) => {
+  hovered = e.pointerType === 'touch' ? null : pickAt(e);
+  tooltip.hidden = !hovered;
+  stage.style.cursor = hovered ? 'pointer' : '';
+  if (hovered) {
+    tooltip.textContent = hovered.label;
+    tooltip.style.left = `${e.clientX}px`;
+    tooltip.style.top = `${e.clientY}px`;
+  }
+});
+stage.addEventListener('pointerleave', () => {
+  hovered = null;
+  tooltip.hidden = true;
+});
+// Click a bone or muscle to keep it outlined; click it again or click empty space to clear
+stage.addEventListener('click', (e) => {
+  const hit = pickAt(e);
+  selected = hit && hit.id !== selected?.id ? hit : null;
+  showSelection();
+});
+
+// ---------- Controls ----------
+
 $('btnCamera').addEventListener('click', startCamera);
 $('btnCamera2').addEventListener('click', startCamera);
-$('btnDemo').addEventListener('click', startDemo);
 $('btnDemo2').addEventListener('click', startDemo);
 $('btnFlip').addEventListener('click', () => {
   facing = facing === 'user' ? 'environment' : 'user';
   startCamera();
 });
 $('optVideo').addEventListener('change', (e) => stage.classList.toggle('no-video', !e.target.checked));
+
+// Dropdown menus: only one open at a time, close when clicking elsewhere
+const menus = [...document.querySelectorAll('details.menu')];
+for (const menu of menus) {
+  menu.addEventListener('toggle', () => {
+    if (menu.open) menus.forEach((m) => m !== menu && (m.open = false));
+  });
+}
+document.addEventListener('pointerdown', (e) => {
+  for (const menu of menus) if (!menu.contains(e.target)) menu.open = false;
+});
+// Show what is ticked in the Regions menu on its button
+function syncRegionSummary() {
+  const names = [$('optArms').checked && 'Arms & hands', $('optFace').checked && 'Face'].filter(Boolean);
+  $('regionSummary').textContent = names.length ? names.join(' + ') : 'None';
+}
+$('optArms').addEventListener('change', syncRegionSummary);
+$('optFace').addEventListener('change', syncRegionSummary);
+syncRegionSummary();
 
 // Muscle opacity: the button cycles through presets, the slider fine-tunes
 const ALPHA_PRESETS = [100, 60, 30];
@@ -155,5 +265,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey) cycleAlpha();
 });
 
-if (new URLSearchParams(location.search).has('demo')) startDemo();
+// The page opens on the demo animation; the camera only starts when asked
+startDemo();
 requestAnimationFrame(frame);

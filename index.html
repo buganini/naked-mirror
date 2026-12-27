@@ -16,25 +16,37 @@
 
     <section id="intro" class="intro">
       <h1>Naked Mirror</h1>
-      <p>Turn on your camera to see the bones and muscles under your arms and hands, live.<br>Video is processed in your browser only and never uploaded.</p>
-      <div class="row">
-        <button id="btnCamera" class="primary">Start camera</button>
-        <button id="btnDemo">Watch demo</button>
-      </div>
+      <p>This is a demo &mdash; start your camera to see your own bones and muscles. Video never leaves your browser.</p>
+      <button id="btnCamera" class="primary">Start camera</button>
     </section>
 
     <div id="status" class="status" hidden></div>
+    <div id="tooltip" class="tooltip" hidden></div>
 
     <footer class="controls">
       <button id="btnCamera2">Camera</button>
       <button id="btnFlip">Flip camera</button>
       <button id="btnDemo2">Demo</button>
-      <label><input type="checkbox" id="optVideo" checked> Video</label>
-      <label><input type="checkbox" id="optBones" checked> Bones</label>
-      <label><input type="checkbox" id="optMuscles" checked> Muscles</label>
-      <label><input type="checkbox" id="optPoints"> Landmarks</label>
+      <details class="menu">
+        <summary>Regions: <span id="regionSummary"></span></summary>
+        <div class="panel">
+          <label><input type="checkbox" id="optArms" checked> Arms &amp; hands</label>
+          <label><input type="checkbox" id="optFace" checked> Face</label>
+        </div>
+      </details>
+      <details class="menu">
+        <summary>Layers</summary>
+        <div class="panel">
+          <label><input type="checkbox" id="optVideo" checked> Video</label>
+          <label><input type="checkbox" id="optBones" checked> Bones</label>
+          <label><input type="checkbox" id="optMuscles" checked> Muscles</label>
+          <label><input type="checkbox" id="optPoints"> Landmarks</label>
+        </div>
+      </details>
       <button id="btnAlpha" title="Cycle muscle opacity (shortcut: M)">Muscle 85%</button>
       <label class="slider"><input type="range" id="optAlpha" min="10" max="100" value="85" aria-label="Muscle opacity"></label>
+      <span id="selection" class="selection" hidden></span>
+      <span class="legend" title="Muscle colour shows its state"><i class="sw contracted"></i>contracted <i class="sw stretched"></i>stretched</span>
     </footer>
   </main>
   <script type="module" src="src/main.js"></script>

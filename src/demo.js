@@ -26,6 +26,68 @@ function synthHand(wrist, d, size, p, curl) {
   return lm;
 }
 
+// Synthesizes the face landmarks face.js reads (a sparse 478-entry array) plus matching blendshape scores.
+const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+const RIGHT_EYE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const LEFT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
+const LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
+
+function synthFace(t) {
+  const wave = (speed, phase) => Math.max(0, Math.sin(t * speed + phase));
+  const smile = wave(1.1, 0);
+  const jaw = wave(0.8, 2) * 0.8;
+  const browUp = wave(0.9, 4);
+  const blink = Math.sin(t * 2.3) > 0.93 ? 1 : 0;
+
+  const C = { x: 640, y: 270 }; // low enough to clear the welcome card
+  const a = 78;
+  const b = 100;
+  const lm = Array.from({ length: 478 }, () => ({ x: 0, y: 0 }));
+  const set = (i, x, y) => (lm[i] = { x: x / W, y: y / H });
+
+  OVAL.forEach((id, k) => {
+    const th = (2 * Math.PI * k) / OVAL.length;
+    const cy = -Math.cos(th);
+    const narrow = cy > 0 ? 1 - 0.22 * cy * cy : 1; // taper toward the chin
+    set(id, C.x + a * Math.sin(th) * narrow, C.y + b * cy + (cy > 0 ? jaw * 16 * cy * cy : 0));
+  });
+  for (const [ids, cx] of [[RIGHT_EYE, C.x - 34], [LEFT_EYE, C.x + 34]]) {
+    ids.forEach((id, j) => {
+      const th = (2 * Math.PI * j) / ids.length;
+      set(id, cx - 17 * Math.cos(th), C.y - 22 + 7 * (1 - 0.85 * blink) * Math.sin(th));
+    });
+  }
+  // Brows, outer end first
+  [[70, 63, 105, 66, 107], [300, 293, 334, 296, 336]].forEach((ids, k) => {
+    const dir = k ? -1 : 1;
+    const outer = C.x + (k ? 60 : -60);
+    ids.forEach((id, j) => set(id, outer + dir * j * 11, C.y - 42 - 5 * Math.sin((j / 4) * Math.PI) - browUp * 8));
+  });
+  const M = { x: C.x, y: C.y + 52 };
+  for (const [ids, rx, up, lo] of [[LIPS_OUTER, 30 + smile * 7, 8, 10 + jaw * 18], [LIPS_INNER, 24 + smile * 6, 2, 3 + jaw * 16]]) {
+    ids.forEach((id, j) => {
+      const th = (2 * Math.PI * j) / ids.length;
+      const sn = Math.sin(th);
+      set(id, M.x - rx * Math.cos(th), M.y + (sn > 0 ? lo : up) * sn - smile * 7 * Math.abs(Math.cos(th)));
+    });
+  }
+  set(1, C.x, C.y + 20);
+  set(4, C.x, C.y + 20);
+  set(6, C.x, C.y - 14);
+  set(168, C.x, C.y - 26);
+  set(9, C.x, C.y - 44 - browUp * 4);
+  set(98, C.x - 12, C.y + 27);
+  set(327, C.x + 12, C.y + 27);
+
+  const blend = {
+    mouthSmileLeft: smile, mouthSmileRight: smile, jawOpen: jaw,
+    browInnerUp: browUp, browOuterUpLeft: browUp, browOuterUpRight: browUp,
+    eyeBlinkLeft: blink, eyeBlinkRight: blink,
+  };
+  return { face: lm, blend };
+}
+
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const set = (i, p) => (pose[i] = { x: p.x / W, y: p.y / H, visibility: 1 });
@@ -46,8 +108,8 @@ export function demoFrame(t) {
 
   const k = (Math.sin(t * 1.6) + 1) / 2;
   // The person's left arm is on the right of the unmirrored frame: repeated elbow flexion
-  arm('left', { x: 780, y: 250 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
+  arm('left', { x: 780, y: 425 }, -0.35, -(0.2 + 2.2 * k), 1, k * 0.9);
   // Right arm: raised, flipping the palm
-  arm('right', { x: 500, y: 250 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
-  return { pose, hands };
+  arm('right', { x: 500, y: 425 }, 0.9 + 0.15 * Math.sin(t * 0.9), 1.5 + 0.3 * Math.sin(t * 1.3), Math.cos(t * 1.1), 0);
+  return { pose, hands, ...synthFace(t) };
 }
