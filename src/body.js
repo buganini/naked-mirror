@@ -427,7 +427,9 @@ export function leg(l) {
   if (dot(fn, out) < 0) fn = mul(fn, -1); // toward the little toe
   const along = (u, k = 0) => add(lerp(heel, toe, u), mul(fn, k * fw));
   B(foot, 'Calcaneus', 0, (ctx) => drawBone(ctx, heel, along(0.3), 0.5 * fw, 1.5, 1.2));
-  B(foot, 'Talus', 0, (ctx) => drawBlob(ctx, lerp(A, along(0.32), 0.55), 0.3 * fw));
+  // The talus fills the gap between the shin bones and the rest of the foot: the ankle landmark sits at
+  // the joint, a heel's height above the heel-to-toe line the other foot bones are laid out on
+  B(foot, 'Talus', 0, (ctx) => drawBone(ctx, lerp(A, along(0.3), 0.25), along(0.36, -0.1), 0.5 * fw, 1.3, 1.1));
   B(foot, 'Navicular', 0, (ctx) => drawBlob(ctx, along(0.37, -0.4), 0.22 * fw));
   [['Medial cuneiform', -0.9], ['Intermediate cuneiform', -0.3], ['Lateral cuneiform', 0.3], ['Cuboid', 0.9]]
     .forEach(([name, k]) => B(foot, name, 0, (ctx) => drawBlob(ctx, along(0.44, k * 0.55), 0.2 * fw)));
@@ -447,8 +449,8 @@ export function leg(l) {
       B(foot, `${n} phalanx (${toeName})`, 0, (ctx) => drawBone(ctx, at(f0), at(f1), 0.14 * w * fw, 1.25, 1.1));
     });
   });
-  L(foot, 'Deltoid ligament', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sm, 0.03 * U)), along(0.36, -0.7)], 0.3 * fw));
-  L(foot, 'Lateral ankle ligaments', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sl, 0.04 * U)), along(0.3, 0.7)], 0.22 * fw));
+  L(foot, 'Deltoid ligament', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sm, 0.03 * U)), along(0.34, -0.55)], 0.12 * fw));
+  L(foot, 'Lateral ankle ligaments', 0.5, (ctx) => drawLigament(ctx, [add(A, mul(sl, 0.04 * U)), along(0.3, 0.6)], 0.1 * fw));
   // Top of the foot (k < 0 is the big-toe side)
   M(foot, 'Dorsal interossei of the foot', 0.5, (ctx) => [-2, -1, 0, 1].map((k) => drawMuscle(ctx, along(0.52, (k + 0.5) * 0.28), along(0.78, (k + 0.5) * 0.42), 0.09 * fw, { ta: 0.02, tb: 0.1, shade: 0.88 })));
   M(foot, 'Extensor digitorum brevis', 1, sp(along(0.36, 0.5), along(0.72, 0.3), 0.3 * fw, { ta: 0.02, tb: 0.3, s: -plantar * 0.6, shade: 0.95 }));

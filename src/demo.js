@@ -128,8 +128,10 @@ export function demoFrame(t) {
     set(hip, H);
     set(knee, K, -0.05 * free - 0.02 * bounce);
     set(ankle, A, 0.02 * free);
-    set(heel, { x: A.x - dir * 2, y: A.y + 24 }, 0.03 * free);
-    set(toe, { x: footX + dir * 30, y: 918 }, -0.03);
+    // Seen from the front the foot points at the camera: the heel sits just under the ankle and the toes
+    // land lower and a little outward
+    set(heel, { x: A.x - dir * 3, y: A.y + 22 }, 0.03 * free);
+    set(toe, { x: footX + dir * 20, y: 940 }, -0.06);
   };
   leg('left');
   leg('right');
