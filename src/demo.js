@@ -98,7 +98,7 @@ function synthFace(t, shift, drop = 0) {
 
 // The demo figure does the side-to-side sway from the "Never Gonna Give You Up" video: weight shifting from
 // foot to foot with a knee bounce, the free heel lifting, and both bent arms swinging together across the
-// body against the hips. Every fourth bar it throws a point out to the side.
+// body against the hips.
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const hands = [];
@@ -109,9 +109,7 @@ export function demoFrame(t) {
   const b = t / BEAT;
   const sway = Math.sin(Math.PI * b); // +1: weight on the figure's left foot (image right)
   const bounce = (1 - Math.cos(2 * Math.PI * b)) / 2; // dips once per beat
-  const bar = Math.floor(b / 4) % 4;
-  const inBar = (b % 4) / 4;
-  const pointing = bar === 3 ? Math.sin(Math.PI * inBar) ** 0.5 : 0; // 0 → 1 → 0 over the fourth bar
+
 
   // A step-touch: the whole body travels to one side over a beat, then the free foot closes in to tap.
   // The hips lead, the chest follows a little later and the head later still, so the body ripples
@@ -150,27 +148,21 @@ export function demoFrame(t) {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
     const dir = side === 'left' ? 1 : -1;
     const S = { x: chestX + dir * 95, y: shoulderY - dir * tilt };
-    const point = side === 'right' ? pointing : 0; // the figure's right arm does the point
+
     // Dancing: elbows stay by the ribs and the forearms point at the camera, so they look short. The two
     // fists stay a body's width apart, travel side to side together against the hips, and pump up and
     // down in turn.
     const upper = dir * 0.2 - 0.14 * sway; // from straight down, positive toward the figure's left (image right)
     const E0 = at(S, rot({ x: 0, y: 1 }, -upper), 150);
     const W0 = { x: E0.x - dir * 30 - 46 * sway, y: E0.y - 42 - dir * 20 * sway - 8 * bounce };
-    // Pointing: the whole arm straightens out to the side, a little above horizontal
-    const out = rot({ x: 0, y: 1 }, 1.68);
-    const E1 = at(S, out, 150);
-    const W1 = at(E1, out, 138);
-    const mix = (a, c) => ({ x: a.x + (c.x - a.x) * point, y: a.y + (c.y - a.y) * point });
-    const E = mix(E0, E1);
-    const Wr = mix(W0, W1);
+    const E = E0;
+    const Wr = W0;
     const len = Math.hypot(Wr.x - E.x, Wr.y - E.y) || 1;
     const fd = { x: (Wr.x - E.x) / len, y: (Wr.y - E.y) / len };
     set(s, S);
-    set(e, E, -0.03 * (1 - point));
-    set(w, Wr, -0.2 * (1 - point));
-    // Fists while dancing; the hand opens for the point
-    hands.push(synthHand(Wr, fd, 40 + 6 * point, dir * 0.85, 1 - point).map((p) => ({ x: p.x / W, y: p.y / H })));
+    set(e, E, -0.03);
+    set(w, Wr, -0.2);
+    hands.push(synthHand(Wr, fd, 40, dir * 0.85, 1).map((p) => ({ x: p.x / W, y: p.y / H })));
   };
   arm('left');
   arm('right');
@@ -182,7 +174,7 @@ export function demoFrame(t) {
   set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
   set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
   // Zoom out: shrink the whole figure about a point a little below the middle of the frame, leaving room
-  // around it for the sideways travel and the pointing arm
+  // around it for the sideways travel
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const { face, blend } = synthFace(t, headX - 640, headY);
