@@ -11,11 +11,12 @@
   <script type="importmap">
   {
     "imports": {
-      "./src/anatomy.js": "./src/anatomy.js?v=__VERSION__",
-      "./src/body.js": "./src/body.js?v=__VERSION__",
+      "#resolver": "https://cdn.jsdelivr.net/npm/compress-utils@0.12.4/dist/core/resolve-browser.js",
       "./src/demo.js": "./src/demo.js?v=__VERSION__",
-      "./src/draw.js": "./src/draw.js?v=__VERSION__",
-      "./src/face.js": "./src/face.js?v=__VERSION__",
+      "./src/model.js": "./src/model.js?v=__VERSION__",
+      "./src/muscles.js": "./src/muscles.js?v=__VERSION__",
+      "./src/rig.js": "./src/rig.js?v=__VERSION__",
+      "./src/scene.js": "./src/scene.js?v=__VERSION__",
       "./src/i18n.js": "./src/i18n.js?v=__VERSION__"
     }
   }
@@ -25,6 +26,7 @@
   <main>
     <div id="stage" class="stage">
       <video id="video" playsinline muted></video>
+      <canvas id="gl" width="1280" height="720"></canvas>
       <canvas id="overlay" width="1280" height="720"></canvas>
     </div>
 
@@ -41,6 +43,7 @@
       <button id="btnCamera2">Camera</button>
       <button id="btnFlip">Flip camera</button>
       <button id="btnDemo2">Demo</button>
+      <button id="btnFront" hidden title="Turn the view back to the camera's">Front view</button>
       <button id="btnPause" aria-pressed="false" title="Freeze the picture (Space)">Pause</button>
       <details class="menu">
         <summary>Regions: <span id="regionSummary"></span></summary>
@@ -56,8 +59,9 @@
         <div class="panel">
           <label><input type="checkbox" id="optVideo" checked> Video</label>
           <label><input type="checkbox" id="optBones" checked> Bones</label>
+          <label><input type="checkbox" id="optCartilage" checked> Cartilage</label>
           <label><input type="checkbox" id="optMuscles" checked> Muscles</label>
-          <label><input type="checkbox" id="optLigaments" checked> Ligaments</label>
+          <label><input type="checkbox" id="optLigaments" checked> Ligaments &amp; tendons</label>
           <label><input type="checkbox" id="optPoints"> Landmarks</label>
         </div>
       </details>

@@ -7,29 +7,38 @@ export const DEMO_SIZE = { width: W, height: H };
 const rot = (v, a) => ({ x: v.x * Math.cos(a) - v.y * Math.sin(a), y: v.x * Math.sin(a) + v.y * Math.cos(a) });
 const at = (p, v, s) => ({ x: p.x + v.x * s, y: p.y + v.y * s });
 
-// Synthesizes a 21-point hand. d: finger direction, p: -1..1 (palm flip), curl: 0..1 (fist)
-function synthHand(wrist, d, size, p, curl) {
-  const n = { x: -d.y, y: d.x };
-  const pt = (along, side) => ({ x: wrist.x + (d.x * along + n.x * side * p) * size, y: wrist.y + (d.y * along + n.y * side * p) * size });
-  // curl 0 is an open hand, 1 a tight fist: the fingers fold back on themselves so the tips end up in the
-  // palm, and the thumb wraps across the front of them
+// Synthesizes a 21-point hand in 3D. wrist: {x, y, z}; d: unit vector the fingers point along; n: unit
+// vector across the palm toward the little finger; curl: 0 (open) to 1 (fist). z is toward the camera.
+function synthHand(wrist, d, n, size, curl) {
+  const m = { x: d.y * n.z - d.z * n.y, y: d.z * n.x - d.x * n.z, z: d.x * n.y - d.y * n.x }; // out of the palm
+  const pt = (along, side, out = 0) => ({
+    x: wrist.x + (d.x * along + n.x * side + m.x * out) * size,
+    y: wrist.y + (d.y * along + n.y * side + m.y * out) * size,
+    z: wrist.z + (d.z * along + n.z * side + m.z * out) * size,
+  });
   const mixc = (a, b) => a + (b - a) * curl;
-  const lm = [wrist, pt(0.25, -0.3), pt(mixc(0.5, 0.52), mixc(-0.62, -0.55)), pt(mixc(0.74, 0.82), mixc(-0.84, -0.38)), pt(mixc(0.94, 0.9), mixc(-0.98, -0.05))];
+  // Thumb: out to the side when open, wrapped across the front of the fingers in a fist
+  const lm = [pt(0, 0), pt(0.25, -0.3), pt(mixc(0.5, 0.52), mixc(-0.62, -0.55), 0.1 * curl), pt(mixc(0.74, 0.82), mixc(-0.84, -0.38), 0.3 * curl), pt(mixc(0.94, 0.9), mixc(-0.98, -0.05), 0.4 * curl)];
   const side = [-0.38, -0.12, 0.12, 0.36];
   const mcp = [0.95, 1.0, 0.95, 0.86];
   const fl = [0.95, 1.05, 0.98, 0.8];
   for (let f = 0; f < 4; f++) {
     let along = mcp[f];
+    let out = 0;
+    let bend = 0;
     lm.push(pt(along, side[f]));
-    [0.42, 0.26, 0.2].forEach((seg, j) => {
-      along += seg * fl[f] * mixc(1, [0.3, -0.75, -0.6][j]);
-      lm.push(pt(along, side[f] * (1 + 0.08 * (j + 1))));
+    // each joint bends a further 85 degrees in a fist, so the fingers roll into the palm
+    [0.42, 0.26, 0.2].forEach((seg) => {
+      bend += curl * 1.5;
+      along += seg * fl[f] * Math.cos(bend);
+      out += seg * fl[f] * Math.sin(bend);
+      lm.push(pt(along, side[f], out));
     });
   }
   return lm;
 }
 
-// Synthesizes the face landmarks face.js reads (a sparse 478-entry array) plus matching blendshape scores.
+// Synthesizes face landmarks (a sparse 478-entry array, shown as dots) plus matching blendshape scores.
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 const RIGHT_EYE = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
 const LEFT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
@@ -96,86 +105,87 @@ function synthFace(t, shift, drop = 0) {
   return { face: lm, blend };
 }
 
-// The demo figure does the side-to-side sway from the "Never Gonna Give You Up" video: weight shifting from
+// The demo figure does the side-to-side sway from the "Never Gonna Give You Up" video: weight rocking from
 // foot to foot with a knee bounce, the free heel lifting, and both bent arms swinging together across the
-// body against the hips.
+// body. The pose is built in 3D (x right, y down, z toward the camera, in pixels of the demo frame) and
+// then flattened the way a camera would see it, so the depths agree with the picture.
+const LEN = { upperArm: 160, forearm: 132, thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96 };
+
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const hands = [];
-  // z is in image widths, negative toward the camera
-  const set = (i, p, z = 0) => (pose[i] = { x: p.x / W, y: p.y / H, z, visibility: 1 });
+  // landmark z is in image widths, negative toward the camera
+  const set = (i, p) => (pose[i] = { x: p.x / W, y: p.y / H, z: -(p.z ?? 0) / W, visibility: 1 });
+  const add = (p, v, s = 1) => ({ x: p.x + v.x * s, y: p.y + v.y * s, z: (p.z ?? 0) + (v.z ?? 0) * s });
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
 
   const BEAT = 0.53; // about 113 beats per minute
   const b = t / BEAT;
   const sway = Math.sin(Math.PI * b); // +1: weight on the figure's left foot (image right)
   const bounce = (1 - Math.cos(2 * Math.PI * b)) / 2; // dips once per beat
-
-
-  // Swaying on the spot: the feet stay where they are and the weight rocks from one to the other. The
-  // hips lead, the chest follows a little later and leans the other way, and the head later still, so the
-  // body ripples instead of tipping as one block.
+  // The hips lead, the chest follows a little later and the head later still, so the body ripples
   const late = (d) => Math.sin(Math.PI * (b - d));
-  const hipX = 640 + 30 * sway;
-  const hipY = 470 + 14 * bounce;
-  const chestX = 640 + 10 * late(0.18); // the chest moves much less than the hips, and later
-  const shoulderY = 195 + 12 * bounce;
-  const tilt = 14 * late(0.1);
 
-  // Legs: the weighted leg is nearly straight, the free one bends its knee inward and lifts the heel
-  const leg = (side) => {
+  const hips = { x: 640 + 30 * sway, y: 470 + 16 * bounce, z: 0 };
+  const chest = { x: 640 + 10 * late(0.18), y: hips.y - LEN.torso, z: 0 };
+  const tilt = 12 * late(0.1);
+
+  // Legs: both feet keep their place. The weighted leg is nearly straight; the free one bends, its knee
+  // coming forward and its heel lifting.
+  for (const side of ['left', 'right']) {
     const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
     const dir = side === 'left' ? 1 : -1;
     const free = Math.max(0, -dir * sway); // 1 when the weight is on the other foot
-    // Both feet keep their place; the free one only rolls up onto its toes
-    const footX = 640 + dir * 58;
-    const H = { x: hipX + dir * 50, y: hipY - dir * 7 * sway };
-    const A = { x: footX - dir * 4 * free, y: 860 - 34 * free };
-    const K = { x: (H.x + A.x) / 2 + dir * 6 - dir * 30 * free, y: (H.y + A.y) / 2 + 6 - 8 * free };
-    set(hip, H);
-    set(knee, K, -0.05 * free - 0.02 * bounce);
-    set(ankle, A, 0.02 * free);
-    // Seen from the front the foot points at the camera: the heel sits just under the ankle and the toes
-    // land lower and a little outward
-    set(heel, { x: A.x - dir * 3, y: A.y + 22 }, 0.03 * free);
-    set(toe, { x: footX + dir * 20, y: 940 - 14 * free }, -0.06);
-  };
-  leg('left');
-  leg('right');
+    const Hp = { x: hips.x + dir * LEN.hips / 2, y: hips.y - dir * 6 * sway, z: 0 };
+    const lift = 26 * free;
+    const A = { x: 640 + dir * 62, y: 884 - lift, z: -20 - 10 * free };
+    // The knee: where the thigh and shank meet, pushed forward out of the straight line from hip to ankle
+    const span = Math.hypot(A.x - Hp.x, A.y - Hp.y, A.z - Hp.z);
+    const reach = Math.min(span, LEN.thigh + LEN.shank - 1);
+    const along = (LEN.thigh ** 2 - LEN.shank ** 2 + reach ** 2) / (2 * reach);
+    const out = Math.sqrt(Math.max(0, LEN.thigh ** 2 - along ** 2));
+    const axis = norm({ x: A.x - Hp.x, y: A.y - Hp.y, z: A.z - Hp.z });
+    const K = add(add(Hp, axis, along), { x: -dir * 0.25 * free, y: 0, z: 1 }, out);
+    set(hip, Hp);
+    set(knee, K);
+    set(ankle, A);
+    const footDir = norm({ x: dir * 0.2, y: 0.25 * free, z: 1 });
+    set(heel, { x: A.x - dir * 2, y: A.y + 34 - 6 * free, z: A.z - 28 });
+    set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
+  }
 
-  // Arms: elbows bent, both forearms swinging the same way across the body
-  const arm = (side) => {
+  // Arms: elbows out from the ribs, forearms out toward the camera and well clear of the body. The two fists
+  // travel side to side together and pump up and down in turn.
+  for (const side of ['left', 'right']) {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
     const dir = side === 'left' ? 1 : -1;
-    const S = { x: chestX + dir * 95, y: shoulderY - dir * tilt };
-
-    // Dancing: elbows stay by the ribs and the forearms point at the camera, so they look short. The two
-    // fists stay a body's width apart, travel side to side together against the hips, and pump up and
-    // down in turn.
-    const upper = dir * 0.2 - 0.14 * sway; // from straight down, positive toward the figure's left (image right)
-    const E0 = at(S, rot({ x: 0, y: 1 }, -upper), 150);
-    const W0 = { x: E0.x - dir * 30 - 46 * sway, y: E0.y - 42 - dir * 20 * sway - 8 * bounce };
-    const E = E0;
-    const Wr = W0;
-    const len = Math.hypot(Wr.x - E.x, Wr.y - E.y) || 1;
-    const fd = { x: (Wr.x - E.x) / len, y: (Wr.y - E.y) / len };
+    const S = { x: chest.x + dir * LEN.shoulders / 2, y: chest.y - dir * tilt, z: 0 };
+    const E = add(S, norm({ x: dir * 0.3 - 0.08 * sway, y: 1, z: 0.12 }), LEN.upperArm);
+    const pump = dir * sway;
+    const fd = norm({ x: -dir * 0.1 - 0.28 * sway, y: -0.05 - 0.3 * pump - 0.1 * bounce, z: 0.9 });
+    const Wr = add(E, fd, LEN.forearm);
     set(s, S);
-    set(e, E, -0.03);
-    set(w, Wr, -0.2);
-    hands.push(synthHand(Wr, fd, 40, dir * 0.85, 1).map((p) => ({ x: p.x / W, y: p.y / H })));
-  };
-  arm('left');
-  arm('right');
+    set(e, E);
+    set(w, Wr);
+    // Fist: knuckles forward, thumb side up, the palm facing the body's midline
+    const down = fd.y; // the part of "down" along the forearm, taken out to leave the little-finger side
+    const across = norm({ x: -fd.x * down, y: 1 - fd.y * down, z: -fd.z * down });
+    const hand = synthHand(Wr, fd, across, 46, 1);
+    hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
+  }
 
   // Head: follows the chest and nods with the bounce
-  const headX = 640 + 12 * late(0.3);
-  const headY = 10 * bounce - 18; // raised clear of the shoulders, so the figure has a neck
-  set(0, { x: headX, y: 107 + headY }, -0.05);
-  set(7, { x: headX + 45, y: 95 + headY - 5 * sway });
-  set(8, { x: headX - 45, y: 95 + headY + 5 * sway });
-  // Zoom out: shrink the whole figure about a point a little below the middle of the frame, leaving room
-  // around it
+  const head = { x: 640 + 12 * late(0.3), y: chest.y - 126 + 6 * bounce };
+  set(0, { x: head.x, y: head.y + 20, z: 70 });
+  set(7, { x: head.x + 42, y: head.y - 4 * sway, z: 0 });
+  set(8, { x: head.x - 42, y: head.y + 4 * sway, z: 0 });
+
+  // Zoom out: shrink the whole figure about a point a little below the middle of the frame
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
-  const { face, blend } = synthFace(t, headX - 640, headY);
-  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
+  const { face, blend } = synthFace(t, head.x - 640, head.y - 95);
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend, handSides: ['left', 'right'] };
 }

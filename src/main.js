@@ -1,4 +1,4 @@
-import { createRenderer } from './anatomy.js';
+import { createRenderer } from './scene.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType } from './i18n.js';
 
@@ -21,7 +21,8 @@ const intro = $('intro');
 const tooltip = $('tooltip');
 const selectionEl = $('selection');
 
-const renderer = createRenderer();
+const renderer = createRenderer($('gl'));
+renderer.ready.then(() => setStatus(''), (err) => setStatus(`Could not load the anatomy model: ${err.message ?? err}`));
 let mode = 'idle'; // idle | camera | demo
 let facing = 'user';
 let lastVideoTime = -1;
@@ -29,10 +30,11 @@ let lastResult = {};
 let hovered = null; // { id, label }
 let selected = null;
 
-const setStatus = (msg) => {
+function setStatus(msg) {
   statusEl.textContent = msg;
   statusEl.hidden = !msg;
-};
+}
+setStatus('Loading the anatomy model…');
 
 const REGIONS = { arms: 'Arms & hands', torso: 'Torso', legs: 'Legs & feet', face: 'Face' };
 const regionInput = (key) => $('opt' + key[0].toUpperCase() + key.slice(1));
@@ -41,6 +43,7 @@ const regions = () => Object.fromEntries(Object.keys(REGIONS).map((key) => [key,
 function options() {
   return {
     bones: $('optBones').checked,
+    cartilage: $('optCartilage').checked,
     muscles: $('optMuscles').checked,
     ligaments: $('optLigaments').checked,
     regions: regions(),
@@ -149,7 +152,7 @@ function startDemo() {
 function detect(now) {
   const want = regions();
   const out = {};
-  if (want.arms || want.torso || want.legs) {
+  if (want.arms || want.torso || want.legs || want.face) {
     if (detectors.pose) out.pose = detectors.pose.detectForVideo(video, now).landmarks[0] ?? null;
     else ensureDetector('pose');
   }
@@ -191,6 +194,27 @@ function setPaused(on) {
 }
 btnPause.addEventListener('click', () => setPaused(!paused));
 
+// The anatomy goes on the WebGL canvas; the 2D canvas above it only carries the landmark dots
+function draw(input, now) {
+  const opts = options();
+  renderer.render(canvas.width, canvas.height, input, opts, now / 1000);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!opts.points) return;
+  const dots = (list, colour, r) => {
+    ctx.fillStyle = colour;
+    for (const p of list ?? []) {
+      if ((p.visibility ?? 1) < 0.5) continue;
+      ctx.beginPath();
+      ctx.arc(p.x * canvas.width, p.y * canvas.height, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  const r = Math.max(2, canvas.width / 400);
+  dots(input.pose, '#39d98a', r * 1.4);
+  for (const hand of input.hands ?? []) dots(hand, '#ffd24d', r);
+  if (opts.regions.face && input.face) dots(input.face.filter((_, i) => i % 6 === 0), '#6cc3ff', r * 0.6);
+}
+
 function frame(now) {
   if (lastFrameTime !== null && !paused) demoClock += (now - lastFrameTime) / 1000;
   lastFrameTime = now;
@@ -199,10 +223,9 @@ function frame(now) {
       lastVideoTime = video.currentTime;
       lastResult = detect(now);
     }
-    renderer.render(ctx, canvas.width, canvas.height, lastResult, options());
+    draw(lastResult, now);
   } else if (mode === 'demo') {
-    const d = demoFrame(demoClock);
-    renderer.render(ctx, canvas.width, canvas.height, { ...d, face: regions().face ? d.face : null }, options());
+    draw(demoFrame(demoClock), now);
   }
   requestAnimationFrame(frame);
 }
@@ -235,7 +258,47 @@ function showSelection() {
   selectionEl.hidden = !selected;
 }
 
+// ---------- Turning the view ----------
+// Drag to walk around the body. Turned away from the front, the anatomy no longer lines up with the
+// picture behind it, so the picture is dimmed until "Front view" puts it back.
+
+const btnFront = $('btnFront');
+const view = { yaw: 0, pitch: 0 };
+let drag = null; // { x, y, moved }
+let dragged = false;
+
+function setView(yaw, pitch) {
+  view.yaw = yaw;
+  view.pitch = Math.max(-1.3, Math.min(1.3, pitch));
+  renderer.setView(view.yaw, view.pitch);
+  const turned = view.yaw !== 0 || view.pitch !== 0;
+  stage.classList.toggle('turned', turned);
+  btnFront.hidden = !turned;
+}
+btnFront.addEventListener('click', () => setView(0, 0));
+
+stage.addEventListener('pointerdown', (e) => {
+  if (e.target.closest?.('button, a, input, select')) return;
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+  dragged = false;
+});
+window.addEventListener('pointerup', () => {
+  dragged = !!drag?.moved;
+  drag = null;
+});
+
 stage.addEventListener('pointermove', (e) => {
+  if (drag) {
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag = { x: e.clientX, y: e.clientY, moved: true };
+    const mirrored = stage.classList.contains('mirror') ? -1 : 1;
+    setView(view.yaw + dx * 0.01 * mirrored, view.pitch + dy * 0.01);
+    hovered = null;
+    tooltip.hidden = true;
+    return;
+  }
   hovered = e.pointerType === 'touch' ? null : pickAt(e);
   tooltip.hidden = !hovered;
   stage.style.cursor = hovered ? 'pointer' : '';
@@ -254,6 +317,7 @@ stage.addEventListener('pointerleave', () => {
 });
 // Click a bone or muscle to keep it outlined; click it again or click empty space to clear
 stage.addEventListener('click', (e) => {
+  if (dragged) return; // the end of a drag, not a click
   const hit = pickAt(e);
   selected = hit && hit.id !== selected?.id ? hit : null;
   showSelection();

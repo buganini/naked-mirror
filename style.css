@@ -36,6 +36,9 @@ main {
 .stage.mirror canvas { transform: scaleX(-1); }
 
 .stage.no-video video { visibility: hidden; }
+/* Drag turns the view; turned, the anatomy no longer matches the picture, so the picture is dimmed */
+.stage { touch-action: none; }
+.stage.turned video { opacity: 0.25; }
 
 .intro {
   position: absolute;

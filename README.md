@@ -1,31 +1,49 @@
 # Naked Mirror
 
-A web page that analyses your pose from the camera in real time and draws the bones and muscles underneath. Covers the whole body: face, trunk, arms and hands, legs and feet.
+A web page that analyses your pose from the camera in real time and puts a real 3D anatomical model — bones, cartilage, muscles — on top of you, moving as you move. Covers the whole body: head, trunk, arms and hands down to each finger bone, legs and feet.
 
 Live: <https://buganini.github.io/naked-mirror/>
 
 ## Privacy
 
-Camera frames and detection results never leave the page. All processing runs in your browser (MediaPipe Tasks Vision compiled to WebAssembly); there is no backend and no code that uploads anything. The only network requests are the one-way downloads of the page itself, the MediaPipe library (jsDelivr) and the model files (Google Storage).
+Camera frames and detection results never leave the page. All processing runs in your browser (MediaPipe Tasks Vision compiled to WebAssembly, three.js for drawing); there is no backend and no code that uploads anything. The only network requests are one-way downloads: the page itself and its anatomy model, the MediaPipe, three.js and compress-utils libraries (jsDelivr), and the detection models (Google Storage).
 
 ## Features
 
-- **Regions** — choose any combination of *Arms & hands*, *Torso*, *Legs & feet* and *Face*; a model is only loaded and run while a region that needs it is ticked.
-- **Bones** — each one is its own named, selectable piece: cranium, frontal, parietal, temporal, zygomatic, nasal, maxilla and mandible, drawn as a skull (vault above the hairline, round orbits, pear-shaped nasal opening, cheekbones) rather than as the outline of the face; the 24 vertebrae (C1–L5), sacrum and coccyx; 12 ribs per side and the three parts of the sternum; clavicles, scapulae and hip bones; the long bones of the limbs; the eight carpals, the metacarpals and every finger phalanx; the seven tarsals, the metatarsals and every toe phalanx.
-- **A spine that bends** — the spine is a curve that leaves the pelvis square to the hip line and meets the neck square to the shoulder line, so leaning or shifting the shoulders over the hips bends it, and the vertebrae, ribs and sternum follow. The neck curves the same way between the shoulders and the head.
-- **Muscles** — the muscles of facial expression and mastication; pectoralis, rectus abdominis, obliques, serratus, trapezius, latissimus, erector spinae; deltoid, biceps, brachialis, triceps and the individual forearm flexors and extensors; thenar, hypothenar, lumbrical and interosseous muscles of the hand; glutes, quadriceps, hamstrings, adductors, the calf and shin muscles, and the dorsal and plantar muscles of the foot.
-- **Deep muscles** — the layer under the superficial one is drawn too and shows through as muscle opacity is lowered: intercostals, internal oblique, transversus abdominis, psoas and iliacus, pectoralis minor, rhomboids, the rotator cuff, quadratus lumborum, gluteus minimus, vastus intermedius, the deep calf flexors, and the deep forearm muscles.
-- **Ligaments** — a separate layer: collateral and annular ligaments of the elbow, wrist retinacula, finger collaterals, shoulder, spine, sacroiliac, inguinal and iliofemoral ligaments, the cruciate, collateral and patellar ligaments of the knee, and the ankle ligaments.
-- **Front and back views** — the trunk and legs show their front or back muscles depending on whether you face the camera.
-- **Muscle state colouring** — a muscle shifts toward red as it contracts and toward blue as it is stretched. Limb and trunk states come from joint angles; face states come from the face model's blendshape scores.
-- **Depth ordering** — segments are painted far to near using the landmarks' depth, and muscles go in front of or behind the bone depending on which side faces the camera.
-- **Hover and select** — hover a bone, muscle, tendon or ligament to see its name; click it to keep it outlined (click again or click empty space to clear). Long tendons are named separately from their muscle belly. The tooltip's second line says what the part is — bone, ligament, tendon, or skeletal muscle with its fibre arrangement (fusiform, pennate, convergent, circular/sphincter, …).
-- **Secondary language** — names are in English, with a second language in brackets after them, for example `Biceps brachii · left (左肱二頭肌)`. It is picked from the browser's language and can be changed or turned off. Traditional Chinese (zh-TW) is the only one so far.
-- **Pause** — the Pause button (or Space) freezes the camera frame or the demo so parts can be hovered and selected without holding still; layers, regions and opacity keep working on the frozen frame.
-- **Layers** — toggle video, bones, muscles, ligaments and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
+- **A real anatomical model** — 715 separate parts from the BodyParts3D atlas: 207 bones, 41 cartilages and intervertebral discs, 28 teeth, 425 muscles (deep layers included, each head of a muscle its own part) and a few tendons, ligaments and membranes.
+- **Posed in 3D from the camera** — every limb segment gets its full 3D orientation from the pose landmarks: how far it leans toward or away from the camera is worked out from how much shorter than its real length it looks, and its twist from the next joint along (the forearm for the upper arm, the knuckles for the forearm, the foot for the shank). Muscles therefore stay on their own side of the bone: the biceps is always in front of the humerus, the triceps behind.
+- **Fingers** — with the hand model running, each phalanx follows its own landmarks, so a fist is a fist.
+- **Muscles follow the bones** — every vertex of a muscle is tied to the bones nearest to it in the atlas, so a belly stays wrapped round its bone, its far end goes with the bone it inserts on, and the part crossing the joint blends between the two. The vertebrae of the neck and lower back are shared between the segments above and below, so the spine bends rather than hinging.
+- **Arms stay out of the body** — a hand or forearm that the depth estimate would put inside the trunk is moved toward the camera until it is clear.
+- **Turn the view** — drag to walk around the body and see it from the side or the back (the picture behind is dimmed while it no longer lines up); *Front view* snaps back to the camera's view.
+- **Muscle state colouring** — a muscle shifts toward red as it shortens and toward blue as it is stretched. Limb states come from joint angles; jaw and face states from the face model's blendshape scores.
+- **Hover and select** — hover a part to see its name; click it to keep it highlighted (click again or click empty space to clear). The tooltip's second line says what the part is — bone, cartilage, tooth, ligament/tendon, or skeletal muscle with its fibre arrangement where that is clear-cut.
+- **Secondary language** — names are in English, with a second language in brackets after them, for example `Long head of biceps brachii · left (左肱二頭肌長頭)`. It is picked from the browser's language and can be changed or turned off. Traditional Chinese (zh-TW) is the only one so far.
+- **Regions** — choose any combination of *Arms & hands*, *Torso*, *Legs & feet* and *Face*.
+- **Layers** — toggle video, bones, cartilage, muscles, ligaments & tendons, and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
+- **Pause** — the Pause button (or Space) freezes the camera frame or the demo so the body can be turned and its parts hovered without holding still.
 - Switch between front and rear cameras. The page opens on a synthetic demo animation, so it can be explored without a camera.
 
+## Anatomy data
+
+The 3D model is **BodyParts3D**, © The Database Center for Life Science (DBCLS), licensed under [CC Attribution-Share Alike 2.1 Japan](https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en).
+
+- Release: BodyParts3D 3.0, polygon-reduced OBJ set `BodyParts3D_3.0_obj_99.zip` (934 parts named by FMA id), with `parts_list_e.txt` and `conventional_part_of.txt` for the names and the part-of tree
+- Source: <https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/> — project page <https://lifesciencedb.jp/bp3d/>
+- SHA-256 of the archive as downloaded in December 2026: `5ca7f9c4e1663174dfedc8d5a4e8f7efdc7779fd3df307c2c85a4f768ccc5edc`
+- Reference: Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Res. 2009;37:D782–D785.
+
+The model files are **not in this repository**. `tools/build-models.mjs` downloads the release and derives them; the derived files are a modified form of BodyParts3D and carry the same licence. What the script changes: it keeps the skeletal and muscular parts (organs, vessels, nerves, eyes and gums are left out), thins every mesh by vertex clustering (about 4.4 million triangles down to 1 million), stores positions as 16-bit numbers, works out joint centres from the bones, gives every vertex its skinning weights, and packs the result into `models/anatomy.json` (index, 0.14 MB) and `models/anatomy.bin.zst` (9.7 MB, 5.3 MB after Zstandard at level 19). The browser decompresses it with [compress-utils](https://github.com/dupontcyborg/compress-utils) (its decompress-only zstd build).
+
 ## Run locally
+
+Build the model once (needs Node 18+, `unzip`, and optionally `zstd`; downloads 134 MB into `.cache/`):
+
+```bash
+node tools/build-models.mjs
+```
+
+Then serve the folder:
 
 ```bash
 python3 -m http.server 8731
@@ -35,27 +53,25 @@ Open <http://localhost:8731> (camera access requires localhost or HTTPS).
 
 ## Deploy to GitHub Pages
 
-Fully static, no build step. Pushing to `main` runs `.github/workflows/pages.yml`, which deploys the repository root to GitHub Pages (Settings → Pages → Source: GitHub Actions).
-
-The only thing the workflow changes is replacing `__VERSION__` in `index.html` with the commit hash, so the stylesheet and every script get a new URL per release and a plain reload always picks up the latest code. When adding a module under `src/`, list it in the import map in `index.html` too.
+Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Source: GitHub Actions). It builds the anatomy model with the script above (the downloaded release is cached between runs), replaces `__VERSION__` in `index.html` with the commit hash so every script, the stylesheet and the model get a new URL per release, and deploys the page. When adding a module under `src/`, list it in the import map in `index.html` too.
 
 ## Structure
 
-- `src/draw.js` — vector helpers and drawing primitives (bones, spindle and sheet muscles, state colours)
-- `src/anatomy.js` — arm and hand anatomy, depth sorting, renderer, hit-testing
-- `src/face.js` — facial skeleton and muscles of expression
-- `src/body.js` — trunk, pelvis, legs and feet
-- `src/main.js` — camera, model loading, controls, hover/selection
+- `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
+- `src/model.js` — loads and decompresses the model
+- `src/rig.js` — pose and hand landmarks → one 3D transform per rig segment (limb depth, twist, fingers, trunk collision, smoothing)
+- `src/scene.js` — three.js drawing, view turning, picking, highlights
+- `src/muscles.js` — shortened/stretched state per muscle from joint angles and blendshapes
+- `src/main.js` — camera, detection models, controls, hover/selection
 - `src/demo.js` — synthetic landmarks for the demo animation
-- `src/i18n.js` — secondary-language names (zh-TW) and browser language detection
+- `src/i18n.js` — secondary-language names (zh-TW), part types, browser language detection
 
 ## Limitations
 
-- Shapes are schematic, not anatomical renderings: bones are capsules, most muscles are single spindles or flat sheets, and several groups are merged (for example the forearm flexors and extensors).
-- Positions are 2D approximations driven by landmarks; muscle thickness is a fixed proportion of body size, not the actual body shape.
-- Muscle state is inferred from posture (shortened vs lengthened), not measured: an isometric contraction looks the same as a relaxed muscle.
-- The spine bends only sideways, in the image plane: bending forward or back and twisting are not shown, because the pose model gives no landmarks along the spine — its curve is interpolated from the shoulders, hips and head.
-- Ligaments and tendons are placed from the same landmarks as the bones, at fixed anatomical proportions; they are not detected.
-- Only front and back views are modelled; seen side-on, the trunk and legs are still drawn as one of the two.
-- When the hips are out of frame the pelvis is assumed to sit level below the shoulders and to follow them only slowly, so the spine bends as the shoulders tilt or lean, but the amount is a guess.
-- Without a visible trunk, the face is painted behind the arms and hands.
+- The model is one person's body (the atlas's), scaled to yours segment by segment; it does not take your build, and muscles do not bulge or thin as they work.
+- Depth comes from a single camera: a limb pointing straight at the lens, or a segment much shorter or longer than the atlas's proportions, is placed approximately, and which way a foreshortened limb leans relies on the pose model's rough depth. The overlay has no perspective, so feet seen from above look tipped downward.
+- The trunk is two rigid blocks (chest and pelvis) with the lower back blended between them; it follows a sideways lean and a twist of shoulders against hips, but bending forward only shows as a shorter trunk. The shoulder blades and collarbones do not glide: they move with the chest.
+- The head is turned by the ears and nose of the pose model; expressions change muscle colours but do not deform the face, apart from the jaw opening.
+- Muscle state is inferred from posture (shortened vs lengthened) for the main movers only, not measured: an isometric contraction looks the same as a relaxed muscle.
+- The atlas has very few ligaments and tendons, so that layer is sparse.
+- When the hips are out of frame the pelvis is assumed to sit level below the shoulders, and the legs hang straight from it.

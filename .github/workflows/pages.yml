@@ -22,13 +22,25 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # The anatomy model is not in the repository: it is built here from the BodyParts3D release, which
+      # is downloaded once and then kept in the cache (the script checks the archive's SHA-256).
+      - uses: actions/cache@v4
+        with:
+          path: .cache/bodyparts3d
+          key: bodyparts3d-3.0-obj-99
+      - name: Build the anatomy model
+        run: node tools/build-models.mjs
       # Give every asset URL a per-commit version so browsers never reuse a stale cached copy.
       # Any new module under src/ must also be listed in the import map in index.html.
       - name: Stamp asset URLs with the commit hash
         run: sed -i "s/__VERSION__/${GITHUB_SHA::8}/g" index.html
+      - name: Collect the site
+        run: |
+          mkdir _site
+          cp -r index.html style.css src models README.md _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
