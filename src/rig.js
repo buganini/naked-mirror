@@ -170,14 +170,19 @@ export function createRig(meta) {
       // filtered in thousandths of the diagonal so the tuning does not depend on resolution
       return (filters.get(key).next((value / diag) * 1000, t) * diag) / 1000;
     });
-    // Where the body is. The pose model gives its landmarks twice: in the picture, where the lens's
+    // Undoing the lens. The pose model gives its landmarks twice: in the picture, where the lens's
     // perspective has already made near things big, and as a 3D reconstruction of the body (`world`:
-    // metres about the middle of the hips, x to the picture's right, y down, z away from the camera),
-    // which has no perspective in it. The skeleton is posed on the reconstruction. The picture is only
-    // asked where the camera must be: with the lens known, the hips' place in front of it (tx, ty, tz) is
-    // whatever makes the reconstruction, seen through that lens, fall on the picture's landmarks —
+    // metres about the middle of the hips, x to the picture's right, y down, z away from the camera).
+    // The reconstruction has no perspective in it, but seen back through the lens it misses the picture by
+    // a good tenth of the frame, so the skeleton cannot simply be posed on it. What it is good for is
+    // depth. So each landmark stays on the line of sight through its place in the picture, and the
+    // reconstruction says how far along that line it is: a pixel and a depth, through the lens, is a point
+    // in space with the perspective taken out. The scene is then drawn through the same lens.
+    // That needs the pixels a metre covers at the hips' depth. The reconstruction, moved in front of the
+    // camera to where it best falls on the picture —
     //   f·(X + tx) = u·(Z + tz),   f·(Y + ty) = v·(Z + tz)      (u, v: pixels from the picture's middle)
-    // three unknowns, linear, solved by least squares over the landmarks in view.
+    // — gives a first answer (f / tz), and the shoulders a better one: the scale at which, put on their
+    // lines of sight at their depths, they are as far apart as the reconstruction has them.
     let body = null;
     let metre = 0; // pixels to the metre in the hips' plane
     if (world && focal) {
@@ -209,8 +214,22 @@ export function createRig(meta) {
         const [tx, ty, tz] = [0, 1, 2].map((c) => det3(m.map((r, a) => r.map((value, b) => (b === c ? rhs[a] : value)))) / d);
         if (tz > 0.2 && tz < 12) {
           // the hips' plane is drawn pixel for pixel, so this many pixels are a metre there
-          const perMetre = (metre = focal / tz);
-          body = (i) => [w / 2 + perMetre * (world[i].x + tx), h / 2 - perMetre * (world[i].y + ty), -perMetre * world[i].z];
+          let perMetre = focal / tz;
+          const [a, b] = [POSE.shoulderL, POSE.shoulderR];
+          const apart = Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y, world[a].z - world[b].z);
+          const across = Math.sqrt(Math.max(0, apart * apart - (world[a].z - world[b].z) ** 2)); // without depth
+          if (seen(a) && seen(b) && across > apart * 0.6) {
+            // (turned well side-on the shoulders say little, and the first answer stands)
+            const from = (i) => [(pose[i].x - 0.5) * w, (pose[i].y - 0.5) * h];
+            for (let pass = 0; pass < 4; pass++) {
+              const at = (i) => from(i).map((c) => c * (1 + (perMetre * world[i].z) / focal));
+              const [p, q] = [at(a), at(b)];
+              perMetre = Math.hypot(p[0] - q[0], p[1] - q[1]) / across;
+            }
+          }
+          const eased = filters.get('metre') ?? filters.set('metre', new Smoother(1.0, 0.02)).get('metre');
+          perMetre = (metre = (eased.next((perMetre / diag) * 1000, t) * diag) / 1000);
+          body = (i) => lens([pose[i].x * w, (1 - pose[i].y) * h, 0], -perMetre * world[i].z);
           out0.camera = [tx, ty, tz];
         }
       }

@@ -50,8 +50,9 @@ function options() {
     regions: regions(),
     points: $('optPoints').checked,
     muscleAlpha: $('optAlpha').value / 100,
-    // horizontal angle of view of the lens; the demo's figure is drawn without perspective
-    fov: mode === 'camera' ? Number($('optFov').value) : 3,
+    // horizontal angle of view of the lens (a typical webcam's; the body's distance makes up for most of
+    // a wrong guess); the demo's figure is drawn without perspective
+    fov: mode === 'camera' ? 60 : 3,
     hovered: hovered?.id,
     selected: selected?.id,
   };
@@ -393,14 +394,6 @@ syncRegionSummary();
 
 // Muscle opacity: the button cycles through presets, the slider fine-tunes
 const ALPHA_PRESETS = [100, 60, 30];
-const fovInput = $('optFov');
-const showFov = () => ($('fovValue').textContent = `${fovInput.value}°`);
-fovInput.value = localStorage.getItem('lensAngle') ?? fovInput.value;
-showFov();
-fovInput.addEventListener('input', () => {
-  localStorage.setItem('lensAngle', fovInput.value);
-  showFov();
-});
 const alphaInput = $('optAlpha');
 const alphaBtn = $('btnAlpha');
 const syncAlphaLabel = () => (alphaBtn.textContent = `Muscle ${alphaInput.value}%`);
