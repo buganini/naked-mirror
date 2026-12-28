@@ -201,7 +201,12 @@ export async function createRtmw(file) {
         })
         .finally(() => (busy = false));
     },
-    release: () => session.release?.(),
+    // (a frame still on its way through the model finishes first)
+    release: async () => {
+      while (busy) await new Promise((done) => setTimeout(done, 20));
+      busy = true; // nothing more goes in
+      await session.release?.();
+    },
   };
   return tracker;
 }

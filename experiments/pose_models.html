@@ -75,6 +75,7 @@ let ort = null;
 let session = null;
 let provider = '';
 let loadedFrom = '';
+let inFlight = null; // the RTMW3D frame being worked on
 let poseTask = null;
 let handTask = null;
 let last = {}; // the latest results, for Copy frame
@@ -103,6 +104,8 @@ async function loadRtmw() {
   session = null;
   box = null;
   timings.rtmw.length = 0;
+  // a frame may still be on its way through the old model: let it finish before the model is let go
+  await inFlight?.catch(() => {});
   await old?.release?.();
   const wanted = params.get('ep') ? [params.get('ep')] : ['webgpu', 'wasm'];
   for (const name of wanted) {
@@ -264,8 +267,17 @@ async function loop() {
     try {
       if ($('useRtmw').checked && session) {
         const t = performance.now();
-        last.rtmw = await runRtmw(w, h);
-        note(timings.rtmw, performance.now() - t);
+        // a model being swapped out mid-frame costs that frame, not the whole run
+        inFlight = runRtmw(w, h);
+        try {
+          last.rtmw = await inFlight;
+          note(timings.rtmw, performance.now() - t);
+        } catch (error) {
+          console.warn('RTMW3D frame lost', error);
+          last.rtmw = null;
+          if (session) throw error;
+        }
+        inFlight = null;
       } else last.rtmw = null;
       if ($('usePose').checked && poseTask) {
         const t = performance.now();
