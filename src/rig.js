@@ -19,6 +19,7 @@ const unit = (a) => {
 const lerp = (a, b, t) => add(a, mul(sub(b, a), t));
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const mid = (a, b) => lerp(a, b, 0.5);
+const angle = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1));
 
 // Right-handed frame whose second axis is `axis` and whose first leans toward `ref`
 function frame(axis, ref) {
@@ -567,7 +568,6 @@ export function createRig(meta) {
       const f = sub(fallback, mul(u, dot(fallback, u)));
       return add(mul(unit(p), trust), mul(unit(f), 1 - trust));
     };
-    const angle = (a, b) => Math.acos(clamp(dot(unit(a), unit(b)), -1, 1));
     const direction = (name, atlasVector) => {
       const m = get(name);
       return [0, 1, 2].map((r) => m[r] * atlasVector[0] + m[4 + r] * atlasVector[1] + m[8 + r] * atlasVector[2]);

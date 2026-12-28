@@ -202,6 +202,22 @@ function startDemo() {
   setStatus('');
 }
 
+// One frame that cannot be drawn must not stop the ones after it: the fault is reported (once per kind)
+// and the loop carries on.
+const reported = new Set();
+function attempt(work) {
+  try {
+    work();
+  } catch (err) {
+    const what = String(err?.message ?? err);
+    if (!reported.has(what)) {
+      reported.add(what);
+      console.error(err);
+      setStatus(`A frame could not be drawn: ${what}`);
+    }
+  }
+}
+
 let maskTurn = 0;
 function detect(now) {
   const want = regions();
@@ -321,11 +337,11 @@ function frame(now) {
   if (mode === 'camera' && video.readyState >= 2) {
     if (!paused && video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
-      lastResult = detect(now);
+      attempt(() => (lastResult = detect(now)));
     }
-    draw(lastResult, now);
+    attempt(() => draw(lastResult, now));
   } else if (mode === 'demo') {
-    draw(demoFrame(demoClock), now);
+    attempt(() => draw(demoFrame(demoClock), now));
   }
   requestAnimationFrame(frame);
 }
