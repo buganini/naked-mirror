@@ -151,6 +151,19 @@ function chooseTracker() {
     });
 }
 
+// The model in use, shown top left while the camera runs: its name, and for RTMW3D where it runs and how
+// long a frame takes. Brought up to date twice a second.
+const trackingEl = $('tracking');
+function showTracking() {
+  trackingEl.hidden = mode !== 'camera';
+  if (mode !== 'camera') return;
+  const label = [...trackerSelect.options].find((option) => option.value === (rtmwWanted ?? 'mediapipe'))?.textContent ?? '';
+  if (!rtmwWanted) trackingEl.textContent = `${label} · pose ${POSE_VARIANT}, hands, face`;
+  else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
+  else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · face by MediaPipe`;
+}
+setInterval(showTracking, 500);
+
 // ---------- Camera / demo ----------
 
 function stopCamera() {

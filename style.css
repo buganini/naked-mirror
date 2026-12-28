@@ -88,6 +88,20 @@ button.primary:hover { background: #dd4a3e; }
   max-width: 90vw;
 }
 
+/* which tracking model is at work, top left while the camera runs */
+.tracking {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+  color: #d8d4ca;
+  pointer-events: none;
+}
+.tracking[hidden] { display: none; }
+
 .controls {
   position: absolute;
   left: 50%;
