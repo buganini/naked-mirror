@@ -68,7 +68,7 @@ node tools/build-models.mjs
 Then serve the folder:
 
 ```bash
-python3 -m http.server 8731
+python3 tools/serve.py   # like `python3 -m http.server 8731`, but nothing is cached, so edits show on reload
 ```
 
 Open <http://localhost:8731> (camera access requires localhost or HTTPS).
