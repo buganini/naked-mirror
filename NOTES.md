@@ -206,7 +206,7 @@ Errors on the captured frames after the changes above (pixels in a 1280 × 720 f
 
 ## Experiment: RTMW3D
 
-`experiments/rtmw.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
+`experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
 depth about the pelvis) with ONNX Runtime Web next to MediaPipe's pose and hand models, over the camera,
 and shows the time each takes, how much each wrist shakes, and how far the arm's wrist is from the hand's.
 It is apart from the app and changes nothing in it.
