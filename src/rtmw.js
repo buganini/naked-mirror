@@ -1,0 +1,207 @@
+// RTMW3D as the tracker for the body and hands, in place of MediaPipe's pose and hand models.
+//
+// RTMW3D (MMPose) is one network that finds 133 points on a person — body, feet, face and both hands —
+// with a depth for each, in metres about the pelvis. It runs here with ONNX Runtime Web (WebGPU, or the
+// CPU when there is none). Its answers are turned into what the rig already takes: MediaPipe's 33 pose
+// landmarks, the same in metres, and 21 landmarks per hand. The face stays with MediaPipe: RTMW3D has 68
+// points on it and no iris or expression scores.
+//
+// The model files are a third-party export (Hugging Face: RabbitDaisuke/rtmw3d-webgpu-onnx) of OpenMMLab's
+// weights with the decoding built into the graph: input 1×3×384×288, outputs `keypoints` 1×133×3 (pixels
+// in the crop, metres) and `scores` 1×133. A copy in .cache/rtmw/ beside the page is used when there is
+// one.
+
+const params = new URLSearchParams(location.search);
+const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${params.get('ort') ?? '1.27.0'}/dist/`;
+const MODEL_HOME = 'https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx/resolve/main/onnx/';
+// Which way the model's depth runs is taken to be MediaPipe's (larger is farther); ?zsign=-1 turns it over
+const Z_SIGN = Number(params.get('zsign') ?? 1);
+// A point counts as found when it scores this share of the best body point…
+const SHARE = Number(params.get('rtmwshare') ?? 0.35);
+// …and nobody is there at all when the best scores less than this (an empty picture reaches about 0.4)
+const NOBODY = Number(params.get('rtmwmin') ?? 0.5);
+
+export const RTMW_MODELS = [
+  ['rtmw3d-l-fp16.onnx', 'RTMW3D-L 16-bit (115 MB)'],
+  ['rtmw3d-l-fp32.onnx', 'RTMW3D-L 32-bit (230 MB)'],
+  ['rtmw3d-l-int8-all.onnx', 'RTMW3D-L 8-bit (59 MB)'],
+  ['rtmw3d-x-fp16.onnx', 'RTMW3D-X 16-bit (185 MB)'],
+  ['rtmw3d-x-fp32.onnx', 'RTMW3D-X 32-bit (369 MB)'],
+  ['rtmw3d-x-int8-all.onnx', 'RTMW3D-X 8-bit (94 MB)'],
+];
+
+const [IN_W, IN_H] = [288, 384];
+const MEAN = [123.675, 116.28, 103.53];
+const STD = [58.395, 57.12, 57.375];
+
+// RTMW's order: body 0–16 (COCO), feet 17–22, face 23–90 (the 68-point scheme), left hand 91–111, right
+// hand 112–132. Below, where each of MediaPipe's 33 pose landmarks is taken from.
+const FACE = 23;
+const [HAND_L, HAND_R] = [91, 112];
+const POSE_FROM = [
+  0, // nose
+  FACE + 42, 1, FACE + 45, // left eye: inner corner, eye, outer corner
+  FACE + 39, 2, FACE + 36, // right eye
+  3, 4, // ears
+  FACE + 54, FACE + 48, // corners of the mouth, left and right
+  5, 6, 7, 8, 9, 10, // shoulders, elbows, wrists
+  HAND_L + 17, HAND_R + 17, // little-finger knuckles
+  HAND_L + 5, HAND_R + 5, // index knuckles
+  HAND_L + 2, HAND_R + 2, // thumbs
+  11, 12, 13, 14, 15, 16, // hips, knees, ankles
+  19, 22, // heels
+  17, 20, // big toes
+];
+// Bones whose real length is known well enough to tell how many pixels a metre is (lengths from the atlas)
+const KNOWN = [[5, 6, 0.303], [5, 7, 0.284], [6, 8, 0.284], [7, 9, 0.248], [8, 10, 0.248], [5, 11, 0.511], [6, 12, 0.511], [11, 13, 0.404], [12, 14, 0.404], [13, 15, 0.357], [14, 16, 0.357]];
+
+async function whereIs(file) {
+  const near = `.cache/rtmw/${file}`;
+  const found = await fetch(near, { method: 'HEAD' }).then((r) => r.ok, () => false);
+  return found ? near : MODEL_HOME + file;
+}
+
+export async function createRtmw(file) {
+  const ort = await import(`${ORT_BASE}ort.webgpu.min.mjs`);
+  ort.env.wasm.wasmPaths = ORT_BASE;
+  const url = await whereIs(file);
+  let session = null;
+  let provider = '';
+  let failure = null;
+  for (const name of params.get('ep') ? [params.get('ep')] : ['webgpu', 'wasm']) {
+    try {
+      session = await ort.InferenceSession.create(url, { executionProviders: [name], graphOptimizationLevel: 'all' });
+      provider = name;
+      break;
+    } catch (error) {
+      console.warn(`RTMW3D on ${name} failed`, error);
+      failure = error;
+    }
+  }
+  if (!session) throw failure;
+
+  const crop = document.createElement('canvas');
+  crop.width = IN_W;
+  crop.height = IN_H;
+  const context = crop.getContext('2d', { willReadFrequently: true });
+  const input = new Float32Array(3 * IN_W * IN_H);
+  let box = null; // where the person was, in picture pixels; there is no separate person detector
+  let perMetre = 0; // pixels to a metre at the person, kept steady across frames
+  let busy = false;
+
+  const whole = (w, h) => {
+    let [bw, bh] = [w, h];
+    if (bw / bh > IN_W / IN_H) bh = (bw * IN_H) / IN_W; else bw = (bh * IN_W) / IN_H;
+    return [(w - bw) / 2, (h - bh) / 2, bw, bh];
+  };
+
+  function nextBox(points, found, w, h) {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    let used = 0;
+    for (let i = 0; i < 23; i++) {
+      if (!found(i)) continue;
+      x0 = Math.min(x0, points[i][0]); x1 = Math.max(x1, points[i][0]);
+      y0 = Math.min(y0, points[i][1]); y1 = Math.max(y1, points[i][1]);
+      used++;
+    }
+    if (used < 4) return null;
+    // room for the top of the head and the hands, which the body's points do not reach
+    let bw = Math.max((x1 - x0) * 1.35, 60);
+    let bh = Math.max((y1 - y0) * 1.35, 80);
+    if (bw / bh > IN_W / IN_H) bh = (bw * IN_H) / IN_W; else bw = (bh * IN_W) / IN_H;
+    if (bh > h * 1.6) return null; // grown past the picture: the whole picture will do
+    return [(x0 + x1) / 2 - bw / 2, (y0 + y1) / 2 - bh / 2, bw, bh];
+  }
+
+  async function run(source, w, h) {
+    const [bx, by, bw, bh] = box ?? whole(w, h);
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, IN_W, IN_H);
+    // the box may reach outside the picture; that part stays black
+    context.setTransform(IN_W / bw, 0, 0, IN_H / bh, (-bx * IN_W) / bw, (-by * IN_H) / bh);
+    context.drawImage(source, 0, 0, w, h);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    const pixels = context.getImageData(0, 0, IN_W, IN_H).data;
+    const plane = IN_W * IN_H;
+    for (let i = 0; i < plane; i++) {
+      input[i] = (pixels[i * 4] - MEAN[0]) / STD[0];
+      input[plane + i] = (pixels[i * 4 + 1] - MEAN[1]) / STD[1];
+      input[2 * plane + i] = (pixels[i * 4 + 2] - MEAN[2]) / STD[2];
+    }
+    const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, IN_H, IN_W]) });
+    const k = result.keypoints.data;
+    const scores = result.scores.data;
+    // back from the crop into the picture; the depth stays in metres about the pelvis
+    const points = Array.from({ length: 133 }, (_, i) => [bx + (k[i * 3] / IN_W) * bw, by + (k[i * 3 + 1] / IN_H) * bh, k[i * 3 + 2] * Z_SIGN]);
+    let top = 0;
+    for (let i = 0; i < 17; i++) top = Math.max(top, scores[i]);
+    const inside = (p) => p[0] >= 0 && p[1] >= 0 && p[0] < w && p[1] < h;
+    const found = (i) => scores[i] >= top * SHARE && inside(points[i]);
+    if (top < NOBODY) {
+      box = null;
+      return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores) } };
+    }
+    box = nextBox(points, found, w, h);
+
+    // Pixels to a metre: each bone of known length says, from how long it looks and how far it leans
+    // toward the camera. The middle answer is taken, and followed slowly.
+    const says = [];
+    for (const [a, b, metres] of KNOWN) {
+      if (!found(a) || !found(b)) continue;
+      const lean = points[a][2] - points[b][2];
+      const flat = metres * metres - lean * lean;
+      if (flat < (0.4 * metres) ** 2) continue; // pointing at the camera: its length in the picture says little
+      says.push(Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]) / Math.sqrt(flat));
+    }
+    if (says.length) {
+      const middle = says.sort((p, q) => p - q)[says.length >> 1];
+      perMetre = perMetre ? perMetre + (middle - perMetre) * 0.1 : middle;
+    }
+
+    const pose = POSE_FROM.map((i) => ({ x: points[i][0] / w, y: points[i][1] / h, z: perMetre ? (points[i][2] * perMetre) / w : 0, visibility: found(i) ? 0.95 : 0.1 }));
+    // The same in metres about the middle of the hips, as MediaPipe's reconstruction is laid out
+    let world = null;
+    if (perMetre) {
+      const hips = [(points[11][0] + points[12][0]) / 2, (points[11][1] + points[12][1]) / 2];
+      world = POSE_FROM.map((i, n) => ({ x: (points[i][0] - hips[0]) / perMetre, y: (points[i][1] - hips[1]) / perMetre, z: points[i][2], visibility: pose[n].visibility }));
+    }
+    // A hand counts when most of its points are found; its depths are about its own wrist, in picture widths
+    const hands = [];
+    const handedness = [];
+    for (const [first, name] of [[HAND_L, 'Left'], [HAND_R, 'Right']]) {
+      let good = 0;
+      for (let i = 0; i < 21; i++) if (found(first + i)) good++;
+      if (good < 14) continue;
+      hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? ((points[first + i][2] - points[first][2]) * perMetre) / w : 0 })));
+      handedness.push(name);
+    }
+    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores) } };
+  }
+
+  const tracker = {
+    file,
+    provider,
+    latest: null,
+    milliseconds: 0,
+    error: null,
+    // Hands the tracker a frame. It answers when it can: `latest` is the newest finished answer, a frame
+    // or so behind, and a frame that arrives while it is busy is passed over.
+    feed(source, w, h) {
+      if (busy) return;
+      busy = true;
+      const began = performance.now();
+      run(source, w, h)
+        .then((answer) => {
+          tracker.latest = answer;
+          tracker.milliseconds += (performance.now() - began - tracker.milliseconds) * 0.1;
+        })
+        .catch((error) => {
+          console.error(error);
+          tracker.error = error;
+        })
+        .finally(() => (busy = false));
+    },
+    release: () => session.release?.(),
+  };
+  return tracker;
+}

@@ -218,3 +218,23 @@ It is apart from the app and changes nothing in it.
 - There is no person detector: the next frame's box comes from this frame's points.
 - Known before measuring: the face has 68 points (no iris, no blendshapes), so the face would stay with
   MediaPipe; the training data includes sets limited to non-commercial use.
+
+### RTMW3D as the app's tracker
+
+`src/rtmw.js`, chosen with the welcome card's **with** list. Its 133 points are turned into what the rig
+already takes, so the rig is unchanged:
+
+- **Pose landmarks:** MediaPipe's 33, each from the matching RTMW point (eye corners and mouth corners
+  from the 68-point face, knuckles and thumbs from the hands, heels and big toes from the feet).
+- **Found or not:** a point counts when it scores at least 0.35 of the best body point and is inside the
+  picture; nobody is there when the best scores under 0.5 (`?rtmwshare=`, `?rtmwmin=`). These are guesses
+  made without a real picture to try: an empty frame scored up to 0.4.
+- **Metres:** the model gives depth in metres but x and y in pixels. Pixels to a metre comes from bones of
+  known length (from the atlas): how long each looks, corrected for how far it leans toward the camera;
+  the middle answer, followed slowly. With that, x and y are put in metres about the hips, which is the
+  layout of MediaPipe's reconstruction.
+- **Depth's direction** is assumed to be MediaPipe's (larger is farther); `?zsign=-1` turns it over. Not
+  yet checked on a real frame.
+- **Hands:** a hand counts when 14 of its 21 points are found; depths are about its own wrist.
+- **Timing:** inference is asynchronous, so the rig gets the newest finished answer, a frame or so late.
+- No silhouette comes with it, so limb girth is not fitted.

@@ -1,6 +1,7 @@
 import { createRenderer } from './scene.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType } from './i18n.js';
+import { RTMW_MODELS, createRtmw } from './rtmw.js';
 
 const MP_VERSION = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -110,6 +111,46 @@ function ensureDetector(region) {
     .finally(() => (loading[region] = null));
 }
 
+// ---------- Tracking model ----------
+// What finds the body and hands in the picture: MediaPipe's pose and hand models, or RTMW3D (one network
+// for both, run with ONNX Runtime Web; see rtmw.js). The face is MediaPipe's either way. Chosen on the
+// welcome card and remembered.
+
+const trackerSelect = $('optTracker');
+trackerSelect.add(new Option('MediaPipe', 'mediapipe'));
+for (const [file, label] of RTMW_MODELS) trackerSelect.add(new Option(label, file));
+const savedTracker = localStorage.getItem('tracker');
+if ([...trackerSelect.options].some((option) => option.value === savedTracker)) trackerSelect.value = savedTracker;
+trackerSelect.addEventListener('change', () => localStorage.setItem('tracker', trackerSelect.value));
+
+let rtmw = null; // the RTMW3D tracker in use, once loaded
+let rtmwWanted = null; // the model file asked for, or null for MediaPipe
+
+function chooseTracker() {
+  const file = trackerSelect.value === 'mediapipe' ? null : trackerSelect.value;
+  if (file === rtmwWanted) return;
+  rtmwWanted = file;
+  rtmw?.release();
+  rtmw = null;
+  if (!file) return;
+  const label = trackerSelect.selectedOptions[0].textContent;
+  setStatus(`Loading ${label}…`);
+  createRtmw(file)
+    .then((tracker) => {
+      if (rtmwWanted !== file) return tracker.release();
+      rtmw = tracker;
+      setStatus('');
+    })
+    .catch((err) => {
+      console.error(err);
+      if (rtmwWanted !== file) return;
+      // back to MediaPipe, so there is still something on screen
+      rtmwWanted = null;
+      trackerSelect.value = 'mediapipe';
+      setStatus(`Could not load ${label} (${err.message ?? err}); using MediaPipe`);
+    });
+}
+
 // ---------- Camera / demo ----------
 
 function stopCamera() {
@@ -143,6 +184,7 @@ async function startCamera() {
     mode = 'camera';
     intro.hidden = true;
     setStatus('');
+    chooseTracker();
   } catch (err) {
     console.error(err);
     stopCamera();
@@ -164,7 +206,19 @@ let maskTurn = 0;
 function detect(now) {
   const want = regions();
   const out = {};
-  if (want.arms || want.torso || want.legs || want.face) {
+  if (rtmwWanted) {
+    // RTMW3D answers a frame or so later; until it has loaded and answered there is no body to draw
+    if (rtmw && (want.arms || want.torso || want.legs || want.face)) {
+      rtmw.feed(video, video.videoWidth, video.videoHeight);
+      const answer = rtmw.latest;
+      if (answer) {
+        out.pose = answer.pose;
+        out.world = answer.world;
+        if (want.arms) [out.hands, out.handedness] = [answer.hands, answer.handedness];
+        out.rtmw = answer.raw;
+      }
+    }
+  } else if (want.arms || want.torso || want.legs || want.face) {
     if (detectors.pose) {
       const result = detectors.pose.detectForVideo(video, now);
       out.pose = result.landmarks[0] ?? null;
@@ -178,7 +232,7 @@ function detect(now) {
       }
     } else ensureDetector('pose');
   }
-  if (want.arms) {
+  if (want.arms && !rtmwWanted) {
     if (detectors.hands) {
       const hands = detectors.hands.detectForVideo(video, now);
       out.hands = hands.landmarks;
@@ -227,6 +281,9 @@ $('btnCopy').addEventListener('click', async () => {
     hands: lastResult.hands?.map(round) ?? null,
     handedness: lastResult.handedness ?? null,
     face: round(lastResult.face),
+    tracker: rtmwWanted ?? 'mediapipe',
+    // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
+    rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
   };
   try {
     await navigator.clipboard.writeText(JSON.stringify(frame));

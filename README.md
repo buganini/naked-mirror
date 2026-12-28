@@ -8,6 +8,15 @@ Live: <https://buganini.github.io/naked-mirror/>
 
 Camera frames and detection results never leave the page. All processing runs in your browser (MediaPipe Tasks Vision compiled to WebAssembly, three.js for drawing); there is no backend and no code that uploads anything. The only network requests are one-way downloads: the page itself and its anatomy model, the MediaPipe, three.js and compress-utils libraries (jsDelivr), and the detection models (Google Storage).
 
+### Tracking model
+
+The welcome card's **with** list chooses what finds the body and hands:
+
+- **MediaPipe** (the default) — its pose and hand models.
+- **RTMW3D** (experimental) — one network for body, feet and hands with a depth for each point, run with ONNX Runtime Web on WebGPU (or the CPU without it). L and X sizes, in 16-, 32- and 8-bit; 59–369 MB, downloaded once from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)) with the runtime from jsDelivr. A copy in `.cache/rtmw/` beside the page is used instead when there is one. Its training data includes sets limited to non-commercial use.
+
+The face is MediaPipe's either way. Processing still happens in the browser only.
+
 ## Features
 
 - **A real anatomical model** — 715 separate parts from the BodyParts3D atlas: 203 bones, 41 cartilages and intervertebral discs, 28 teeth, 422 muscles (deep layers included, each head of a muscle its own part) and 21 tendons, ligaments and membranes.
