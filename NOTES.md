@@ -164,6 +164,13 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **Fingers:** each bone starts where the last ended, keeps its length, and ends on the line of sight
   through its landmark, leaning toward the camera or away as the hand model's depth has it. Which way is
   only reconsidered when the landmarks clearly disagree with the last answer, or level fingers flicker.
+- **A hand close to the camera** used to be blown up across the whole picture: its points' depths in
+  front of the wrist were added in picture pixels (worth less the nearer the hand is), and a hand the arm
+  could not carry near enough was drawn oversized, with fingers pointing at the camera reaching the lens,
+  where the lens enlarges without limit. Now those depths are scaled by nearness, a hand more than 1.2 of
+  hand size is slid nearer until it is hand-sized (the forearm following), and no finger bone ends within
+  a fifth of the lens distance of the lens. On a made-up hand three times as large with fingers at the
+  camera the farthest point drawn went from 5,830 px (58,993 px with no arm found) to about 1,010 px.
 - **A hand over the face:** the camera sees it, so it is in front. A hand that overlaps the face in the
   picture and would be drawn inside the head slides toward the camera along its lines of sight until it
   clears the face (a dome from the ears out to the nose). The forearm swings about the elbow to

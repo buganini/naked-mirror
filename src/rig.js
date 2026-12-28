@@ -164,6 +164,10 @@ export function createRig(meta) {
     // the same pixel at another depth
     const atDepth = (q, z) => lens(pixel(q), z);
     const diag = Math.hypot(w, h);
+    // A hand point's depth: the wrist's, plus how far the hand model puts the point in front of the wrist.
+    // That comes in the picture's pixels, which are worth less the nearer the hand is, and nothing is
+    // allowed right up against the camera, where the lens would blow it up across the whole picture.
+    const handZ = (wrist, ahead) => Math.min(wrist + (ahead * Math.max(lensLength - wrist, 0)) / lensLength, lensLength * 0.85);
     const seen = (i) => !!pose && (pose[i].visibility ?? 1) > 0.5;
     const smooth = (id, raw) => raw.map((value, k) => {
       const key = `${id}/${k}`;
@@ -187,7 +191,7 @@ export function createRig(meta) {
       const looks = Math.max(shown(0, 9) / len(atlasPalm), shown(5, 17) / len(atlasKnuckles));
       if (!(looks > 0)) return null;
       const depth = state.scale && lensLength < 1e8 ? clamp(lensLength * (1 - state.scale / looks), -lensLength * 0.5, lensLength * 0.8) : 0;
-      const H = (i) => lens(at(i), depth + at(i)[2]);
+      const H = (i) => lens(at(i), handZ(depth, at(i)[2]));
       const [wrist, index, middle, pinky] = [H(0), H(5), H(9), H(17)];
       const palm = sub(middle, wrist);
       const size = Math.max(len(palm) / len(atlasPalm), len(sub(index, pinky)) / len(atlasKnuckles));
@@ -429,10 +433,15 @@ export function createRig(meta) {
               const was = state.toward[name] ?? (way[2] >= 0 ? 1 : -1);
               const toward = way[2] * was < -0.15 * length ? -was : was;
               state.toward[name] = toward;
-              return { end: add(base, mul(slope, -b / (2 * a) + (toward * Math.sqrt(root)) / (2 * a))), along: scale };
+              const place = (sign) => add(base, mul(slope, -b / (2 * a) + (sign * Math.sqrt(root)) / (2 * a)));
+              // (never the place right up against the lens, if the other one is clear of it)
+              const end = place(toward)[2] > lensLength * 0.8 ? place(-toward) : place(toward);
+              if (end[2] <= lensLength * 0.8) return { end, along: scale };
             }
           }
-          return { end: add(from, mul(unit(way), length)), along: scale };
+          // (a bone that would end up against the lens is turned to lie across the view instead)
+          const along = add(from, mul(unit(way), length));
+          return { end: lensLength < 1e8 && along[2] > lensLength * 0.8 ? add(from, mul(unit([way[0], way[1], 0]), length)) : along, along: scale };
         }
       }
       // Posed on the 3D reconstruction, the bone simply goes to its landmark, as long as that leaves it
@@ -627,7 +636,7 @@ export function createRig(meta) {
           const H = (i) => {
             if (!handPixel.has(i)) handPixel.set(i, smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, -(hand[i].z ?? 0) * w]));
             const p = handPixel.get(i);
-            return lens(p, wristDepth + p[2]);
+            return lens(p, handZ(wristDepth, p[2]));
           };
           // the same for one of the pose model's own points
           const beside = (p) => atDepth(p, wristDepth + (p[2] - W0[2]));
@@ -915,6 +924,38 @@ export function createRig(meta) {
     // enough to be trusted over that. Where a hand overlaps the face in the picture and would be drawn
     // inside the head, it slides toward the camera along its lines of sight (so it stays where it is in
     // the picture) until it clears the face, which is taken as a dome from the ears out to the nose.
+    // Slides a hand along its lines of sight — nearer for s under 1 — so that it stays where it is in the
+    // picture, and has the forearm follow: it swings about the elbow, and gives a little in length, so
+    // that it still ends at the wrist.
+    const slideHand = (side, s) => {
+      const names = handParts(side).filter((name) => get(name));
+      const eye = [w / 2, h / 2, lensLength];
+      const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
+      const wristWas = apply(get(`${side} hand`), J[side].wrist);
+      for (const name of names) put(name, multiply(slide, get(name)));
+      const fore = get(`${side} forearm`);
+      if (!fore || out.hidden?.has(`${side} forearm`)) return;
+      const elbow = apply(fore, J[side].elbow);
+      const [was, now] = [sub(wristWas, elbow), sub(apply(get(`${side} hand`), J[side].wrist), elbow)];
+      const axis = cross(was, now);
+      const swing = len(axis) > 1e-6 ? turnAbout(elbow, unit(axis), angle(was, now)) : null;
+      const g = clamp(len(now) / len(was), 0.8, 1.4);
+      const stretch = [g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, elbow[0] * (1 - g), elbow[1] * (1 - g), elbow[2] * (1 - g), 1];
+      const follow = swing ? multiply(stretch, swing) : stretch;
+      for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) if (get(name)) put(name, multiply(follow, get(name)));
+    };
+    // A hand is the size of a hand. One that came out much bigger than the body's scale allows is really
+    // nearer the camera than the arm was able to put it (the elbow's depth is the weakest thing here), and
+    // an oversized hand with its fingers pointing at the camera reaches right up to the lens. It is slid
+    // nearer until it is hand-sized again.
+    if (lensLength < 1e8) {
+      for (const side of ['left', 'right']) {
+        const m = get(`${side} hand`);
+        if (!m) continue;
+        const over = Math.hypot(m[0], m[1], m[2]) / (1.2 * k);
+        if (over > 1) slideHand(side, 1 / over);
+      }
+    }
     const skull = get('head');
     if (skull && lensLength < 1e8) {
       const size = Math.hypot(skull[0], skull[1], skull[2]);
@@ -943,24 +984,7 @@ export function createRig(meta) {
         }
         short = Math.max(0, smooth(`${side}overface`, [0, 0, short])[2]);
         if (short < 1) continue;
-        const s = (lensLength - depth - short) / (lensLength - depth);
-        const eye = [w / 2, h / 2, lensLength];
-        const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
-        const wristWas = apply(get(`${side} hand`), J[side].wrist);
-        for (const name of names) put(name, multiply(slide, get(name)));
-        // The forearm follows: it swings about the elbow, and gives a little in length, so that it still
-        // ends at the wrist
-        const fore = get(`${side} forearm`);
-        if (fore && !out.hidden?.has(`${side} forearm`)) {
-          const elbow = apply(fore, J[side].elbow);
-          const [was, now] = [sub(wristWas, elbow), sub(apply(get(`${side} hand`), J[side].wrist), elbow)];
-          const axis = cross(was, now);
-          const swing = len(axis) > 1e-6 ? turnAbout(elbow, unit(axis), Math.acos(clamp(dot(unit(was), unit(now)), -1, 1))) : null;
-          const g = clamp(len(now) / len(was), 0.8, 1.3);
-          const stretch = [g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, elbow[0] * (1 - g), elbow[1] * (1 - g), elbow[2] * (1 - g), 1];
-          const follow = swing ? multiply(stretch, swing) : stretch;
-          for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) if (get(name)) put(name, multiply(follow, get(name)));
-        }
+        slideHand(side, (lensLength - depth - short) / (lensLength - depth));
       }
     }
     out.scale = k;
