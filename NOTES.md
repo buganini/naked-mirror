@@ -203,3 +203,18 @@ Errors on the captured frames after the changes above (pixels in a 1280 × 720 f
   picture but shows from the side.
 - The angle of view is assumed, not measured.
 - Which hand is which, for a hand with no arm, rests on the hand model's label.
+
+## Experiment: RTMW3D
+
+`experiments/rtmw.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
+depth about the pelvis) with ONNX Runtime Web next to MediaPipe's pose and hand models, over the camera,
+and shows the time each takes, how much each wrist shakes, and how far the arm's wrist is from the hand's.
+It is apart from the app and changes nothing in it.
+
+- The model file is not in the repository: `rtmw3d-l-fp16.onnx` (115 MB) from the Hugging Face repository
+  `RabbitDaisuke/rtmw3d-webgpu-onnx` goes in `.cache/rtmw/`, or `?model=<url>` names another. That is a
+  third-party export of OpenMMLab's weights with the decoding built into the graph (output: `keypoints`
+  1×133×3 in crop pixels and metres, `scores` 1×133).
+- There is no person detector: the next frame's box comes from this frame's points.
+- Known before measuring: the face has 68 points (no iris, no blendshapes), so the face would stay with
+  MediaPipe; the training data includes sets limited to non-commercial use.
