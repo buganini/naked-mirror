@@ -946,7 +946,21 @@ export function createRig(meta) {
         const s = (lensLength - depth - short) / (lensLength - depth);
         const eye = [w / 2, h / 2, lensLength];
         const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
+        const wristWas = apply(get(`${side} hand`), J[side].wrist);
         for (const name of names) put(name, multiply(slide, get(name)));
+        // The forearm follows: it swings about the elbow, and gives a little in length, so that it still
+        // ends at the wrist
+        const fore = get(`${side} forearm`);
+        if (fore && !out.hidden?.has(`${side} forearm`)) {
+          const elbow = apply(fore, J[side].elbow);
+          const [was, now] = [sub(wristWas, elbow), sub(apply(get(`${side} hand`), J[side].wrist), elbow)];
+          const axis = cross(was, now);
+          const swing = len(axis) > 1e-6 ? turnAbout(elbow, unit(axis), Math.acos(clamp(dot(unit(was), unit(now)), -1, 1))) : null;
+          const g = clamp(len(now) / len(was), 0.8, 1.3);
+          const stretch = [g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, elbow[0] * (1 - g), elbow[1] * (1 - g), elbow[2] * (1 - g), 1];
+          const follow = swing ? multiply(stretch, swing) : stretch;
+          for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) if (get(name)) put(name, multiply(follow, get(name)));
+        }
       }
     }
     out.scale = k;
