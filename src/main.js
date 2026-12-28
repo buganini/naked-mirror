@@ -152,15 +152,25 @@ function chooseTracker() {
 }
 
 // The model in use, shown top left while the camera runs: its name, and for RTMW3D where it runs and how
-// long a frame takes. Brought up to date twice a second.
+// long a frame takes, and how many camera frames a second it answers. Brought up to date twice a second.
 const trackingEl = $('tracking');
+let analysed = 0; // camera frames the tracker has answered since the count was last read
+let lastAnswer = null;
+let counted = performance.now();
+let perSecond = 0;
 function showTracking() {
+  const now = performance.now();
+  if (now - counted >= 1000) {
+    perSecond = (analysed * 1000) / (now - counted);
+    [analysed, counted] = [0, now];
+  }
   trackingEl.hidden = mode !== 'camera';
   if (mode !== 'camera') return;
   const label = [...trackerSelect.options].find((option) => option.value === (rtmwWanted ?? 'mediapipe'))?.textContent ?? '';
-  if (!rtmwWanted) trackingEl.textContent = `${label} · pose ${POSE_VARIANT}, hands, face`;
+  const fps = `${perSecond.toFixed(0)} fps`;
+  if (!rtmwWanted) trackingEl.textContent = `${label} · pose ${POSE_VARIANT}, hands, face · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
-  else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · face by MediaPipe`;
+  else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
 }
 setInterval(showTracking, 500);
 
@@ -240,6 +250,8 @@ function detect(now) {
     if (rtmw && (want.arms || want.torso || want.legs || want.face)) {
       rtmw.feed(video, video.videoWidth, video.videoHeight);
       const answer = rtmw.latest;
+      if (answer && answer !== lastAnswer) analysed++;
+      lastAnswer = answer;
       if (answer) {
         out.pose = answer.pose;
         out.world = answer.world;
@@ -249,6 +261,7 @@ function detect(now) {
     }
   } else if (want.arms || want.torso || want.legs || want.face) {
     if (detectors.pose) {
+      analysed++;
       const result = detectors.pose.detectForVideo(video, now);
       out.pose = result.landmarks[0] ?? null;
       out.world = result.worldLandmarks?.[0] ?? null; // the same landmarks in the body's own space, in metres
