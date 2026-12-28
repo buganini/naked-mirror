@@ -164,6 +164,9 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **Fingers:** each bone starts where the last ended, keeps its length, and ends on the line of sight
   through its landmark, leaning toward the camera or away as the hand model's depth has it. Which way is
   only reconsidered when the landmarks clearly disagree with the last answer, or level fingers flicker.
+- **A hand over the face:** the camera sees it, so it is in front. A hand that overlaps the face in the
+  picture and would be drawn inside the head slides toward the camera along its lines of sight until it
+  clears the face (a dome from the ears out to the nose).
 - **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
   hidden; with a body in view that side's forearm is left out. Which hand it is comes from the hand
   model's handedness, read as it stands (its "Right" was the person's right hand on a captured frame).

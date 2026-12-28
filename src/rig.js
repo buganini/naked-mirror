@@ -911,6 +911,44 @@ export function createRig(meta) {
       out.hidden ??= new Set();
       for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) out.hidden.add(name);
     });
+    // A hand the camera sees over the face is in front of the face: nothing here knows its depth well
+    // enough to be trusted over that. Where a hand overlaps the face in the picture and would be drawn
+    // inside the head, it slides toward the camera along its lines of sight (so it stays where it is in
+    // the picture) until it clears the face, which is taken as a dome from the ears out to the nose.
+    const skull = get('head');
+    if (skull && lensLength < 1e8) {
+      const size = Math.hypot(skull[0], skull[1], skull[2]);
+      const [earL, earR, bridge, chin] = [J.head.earLeft, J.head.earRight, J.head.nasion, J.head.chin].map((p) => apply(skull, p));
+      const middle = pixel(mid(bridge, chin));
+      const apart = (a, b) => Math.hypot(pixel(a)[0] - pixel(b)[0], pixel(a)[1] - pixel(b)[1]);
+      const acrossFace = apart(earL, earR) / 2;
+      const downFace = apart(bridge, chin);
+      const back = (earL[2] + earR[2]) / 2;
+      const front = Math.max(bridge[2], chin[2]) + 30 * size; // the nose and lips stand out past the bridge
+      for (const side of ['left', 'right']) {
+        const names = handParts(side).filter((name) => get(name));
+        if (!get(`${side} hand`)) continue;
+        let short = 0;
+        let depth = 0;
+        for (const name of names) {
+          const seg = meta.segments[segIndex[name]];
+          for (const point of [seg.a, seg.b]) {
+            const q = apply(get(name), point);
+            const at = pixel(q);
+            const r = Math.hypot((at[0] - middle[0]) / (acrossFace * 1.1), (at[1] - middle[1]) / (downFace * 1.1));
+            if (r >= 1) continue;
+            const need = back + (front - back) * Math.sqrt(1 - r * r) + 18 * size - q[2]; // and half a hand's thickness
+            if (need > short) [short, depth] = [need, q[2]];
+          }
+        }
+        short = Math.max(0, smooth(`${side}overface`, [0, 0, short])[2]);
+        if (short < 1) continue;
+        const s = (lensLength - depth - short) / (lensLength - depth);
+        const eye = [w / 2, h / 2, lensLength];
+        const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
+        for (const name of names) put(name, multiply(slide, get(name)));
+      }
+    }
     out.scale = k;
     out.centre = mid(shoulders, hips);
     return out;
