@@ -238,3 +238,20 @@ already takes, so the rig is unchanged:
 - **Hands:** a hand counts when 14 of its 21 points are found; depths are about its own wrist.
 - **Timing:** inference is asynchronous, so the rig gets the newest finished answer, a frame or so late.
 - No silhouette comes with it, so limb girth is not fitted.
+
+### What came of it
+
+MediaPipe stays the default; RTMW3D is kept as an experimental choice and is not being developed further.
+
+- **Speed:** much slower on the same machine. It is a far larger network, the crop is read back to the
+  CPU for pre-processing, and MediaPipe's face model still runs beside it.
+- **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
+  scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but
+  the left wrist, 104 px in front of the body, was put 51 px behind it, and the level shoulders were given
+  70 px of twist. A hand put behind the body goes through it. Direction and units were right (the nose in
+  front of the ears, by about the right amount), so this is the model's answer and not the conversion.
+  That was a rendered figure and not a person.
+- **What it does better:** the wrist of the arm and the wrist of the hand are one point. The rig already
+  takes the wrist from MediaPipe's hand model, which covers most of that.
+- MMPose has no other whole-body 3D model, and nothing newer than RTMW3D (mid 2024). Its 2D whole-body
+  models (RTMW, DWPose) are more accurate in the picture but give no depth.
