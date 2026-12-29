@@ -185,7 +185,8 @@ export function createRig(meta) {
     // That comes in the picture's pixels, which are worth less the nearer the hand is, and nothing is
     // allowed right up against the camera, where the lens would blow it up across the whole picture.
     const handZ = (wrist, ahead) => Math.min(wrist + (ahead * Math.max(lensLength - wrist, 0)) / lensLength, lensLength * 0.85);
-    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > 0.5;
+    const ghost = new Set(); // pose landmarks found to be a second claim on one hand (see the hand matching)
+    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > 0.5 && !ghost.has(i);
     const smooth = (id, raw) => raw.map((value, k) => {
       const key = `${id}/${k}`;
       if (!filters.has(key)) filters.set(key, new Smoother(k === 2 ? 0.5 : 1.2, k === 2 ? 0.004 : 0.02));
@@ -663,7 +664,33 @@ export function createRig(meta) {
     // Each detected hand goes to the arm whose wrist it is nearest; the hand model's own left/right label
     // is not used, so a mislabelled hand still lands on the right arm, the right way round
     const handOf = {};
-    for (const hand of hands ?? []) {
+    // One hand can come back twice, once as "Left" and once as "Right", the two sets of landmarks all but
+    // on top of each other; and the pose model can put both wrists on that one hand. Drawn, that was a
+    // second, ghost hand beside the real one. The second copy is dropped; and where both wrists sit
+    // within a palm of each other on a single found hand, it goes to the arm whose wrist is the surer
+    // (the nearer, if they are equally sure) and the other wrist is taken as not seen.
+    const palmSpan = (hand) => Math.hypot((hand[9].x - hand[0].x) * w, (hand[9].y - hand[0].y) * h);
+    const twice = new Set();
+    (hands ?? []).forEach((hand, n) => {
+      for (const other of hands.slice(0, n)) {
+        if (twice.has(other)) continue;
+        const off = hand.reduce((sum, p, i) => sum + Math.hypot((p.x - other[i].x) * w, (p.y - other[i].y) * h), 0) / hand.length;
+        if (off < 0.3 * palmSpan(other)) twice.add(hand);
+      }
+    });
+    const found = (hands ?? []).filter((hand) => !twice.has(hand));
+    if (pose && seen(POSE.wristL) && seen(POSE.wristR)) {
+      const [l, r] = [POSE.wristL, POSE.wristR];
+      const from = (hand, i) => Math.hypot(hand[0].x * w - pose[i].x * w, hand[0].y * h - pose[i].y * h);
+      const near = found.filter((hand) => from(hand, l) < 0.15 * diag || from(hand, r) < 0.15 * diag);
+      if (near.length === 1 && Math.hypot((pose[l].x - pose[r].x) * w, (pose[l].y - pose[r].y) * h) < 0.8 * palmSpan(near[0])) {
+        const sure = (pose[l].visibility ?? 1) - (pose[r].visibility ?? 1);
+        const left = Math.abs(sure) > 0.1 ? sure > 0 : from(near[0], l) < from(near[0], r);
+        const side = left ? 'Right' : 'Left'; // the side that is not there
+        for (const part of ['wrist', 'pinky', 'index']) ghost.add(POSE[part + side[0]]);
+      }
+    }
+    for (const hand of found) {
       let best = null;
       for (const side of ['left', 'right']) {
         const i = POSE[side === 'left' ? 'wristL' : 'wristR'];
@@ -1152,7 +1179,7 @@ export function createRig(meta) {
     // Hands the hand model found that no arm reached: drawn on their own, and the forearm that would
     // otherwise trail off toward them (hanging where the pose model lost it) is left out
     (hands ?? []).forEach((hand, n) => {
-      if (armed.has(hand)) return;
+      if (armed.has(hand) || twice.has(hand)) return;
       const side = Object.keys(handOf).find((name) => handOf[name].hand === hand) ?? sideOf(n);
       if (!side || get(`${side} hand`)) return;
       if (!freeHand(out, hand, side)) return;
@@ -1292,6 +1319,21 @@ export function createRig(meta) {
       const downFace = apart(bridge, chin);
       const back = (earL[2] + earR[2]) / 2;
       const front = Math.max(bridge[2], chin[2]) + 30 * size; // the nose and lips stand out past the bridge
+      // The brow and the top of the head, which the face's dome stops short of: a second one, centred above
+      // the bridge of the nose and reaching forward as far as the forehead.
+      const brow = pixel(bridge);
+      const crown = [brow[0] + (brow[0] - pixel(chin)[0]) * 0.35, brow[1] + (brow[1] - pixel(chin)[1]) * 0.35];
+      const forehead = bridge[2] + 8 * size;
+      // how much nearer the camera a point must come to be outside the head, given half its own thickness
+      const inside = (q, thick) => {
+        const at = pixel(q);
+        let need = 0;
+        const r = Math.hypot((at[0] - middle[0]) / (acrossFace * 1.1), (at[1] - middle[1]) / (downFace * 1.1));
+        if (r < 1) need = back + (front - back) * Math.sqrt(1 - r * r) + thick * size - q[2];
+        const r2 = Math.hypot((at[0] - crown[0]) / (acrossFace * 1.15), (at[1] - crown[1]) / downFace);
+        if (r2 < 1) need = Math.max(need, back + (forehead - back) * Math.sqrt(1 - r2 * r2) + thick * size - q[2]);
+        return need;
+      };
       for (const side of ['left', 'right']) {
         const names = handParts(side).filter((name) => get(name));
         if (!get(`${side} hand`)) continue;
@@ -1301,17 +1343,72 @@ export function createRig(meta) {
           const seg = meta.segments[segIndex[name]];
           for (const point of [seg.a, seg.b]) {
             const q = apply(get(name), point);
-            const at = pixel(q);
-            const r = Math.hypot((at[0] - middle[0]) / (acrossFace * 1.1), (at[1] - middle[1]) / (downFace * 1.1));
-            if (r >= 1) continue;
-            // (and half the thickness of what is there: a palm, or a finger, which can come much closer)
-            const need = back + (front - back) * Math.sqrt(1 - r * r) + (name.endsWith(' hand') ? 18 : 7) * size - q[2];
+            // (half the thickness of what is there: a palm, or a finger, which can come much closer)
+            const need = inside(q, name.endsWith(' hand') ? 18 : 7);
             if (need > short) [short, depth] = [need, q[2]];
           }
         }
         short = Math.max(0, smooth(`${side}overface`, [0, 0, short])[2]);
         if (short < 1) continue;
         slideHand(side, (lensLength - depth - short) / (lensLength - depth));
+      }
+      // Then the forearm, once its hand is clear. An arm laid across the brow has its wrist one side of the head and its elbow
+      // the other, both clear of it, and went straight through the skull between them. So the forearm is
+      // looked at along its length, and when part of it is inside the head the whole of it comes nearer
+      // the camera by what the worst part needs: elbow and wrist each along its own line of sight, so the
+      // arm stays where it is in the picture. The hand goes with the wrist and the upper arm swings about
+      // the shoulder to the elbow, giving in length as a forearm does behind a sliding hand — and, like
+      // it, only as far as it can give, so no joint comes apart.
+      for (const side of ['left', 'right']) {
+        const fore = get(`${side} forearm`);
+        const upper = get(`${side} upper arm`);
+        if (!fore || !upper || !get(`${side} hand`)) continue;
+        if ([`${side} forearm`, `${side} upper arm`].some((name) => out.hidden?.has(name) || out.unseen?.has(name))) continue;
+        const [shoulder, elbow, wrist] = [apply(upper, J[side].shoulder), apply(fore, J[side].elbow), apply(get(`${side} hand`), J[side].wrist)];
+        // what each end must come forward by: the wrist by what the half nearer it needs, the elbow by
+        // whatever that still leaves inside
+        const needs = [];
+        for (let along = 0.15; along < 1.01; along += 0.1) needs.push([along, inside(add(elbow, mul(sub(wrist, elbow), along)), 26 + 10 * (1 - along))]);
+        let byWrist = Math.max(0, ...needs.filter(([along]) => along > 0.5).map(([, need]) => need));
+        let byElbow = Math.max(0, ...needs.filter(([along]) => along < 0.99).map(([along, need]) => (need - along * byWrist) / (1 - along)));
+        [, byElbow, byWrist] = smooth(`${side}overbrow`, [0, byElbow, byWrist]);
+        if (Math.max(byElbow, byWrist) < 1) continue;
+        const eye = [w / 2, h / 2, lensLength];
+        const nearer = (p, by) => add(eye, mul(sub(p, eye), (lensLength - p[2] - by) / (lensLength - p[2])));
+        // only as far as both bones can give
+        const fullUpper = len(sub(J[side].elbow, J[side].shoulder)) * k;
+        const fullFore = len(sub(J[side].wrist, J[side].elbow)) * k;
+        const [wasUpper, wasFore] = [len(sub(elbow, shoulder)), len(sub(wrist, elbow))];
+        const within = (far, was, full) => far >= was * 0.8 && far <= Math.min(was * 1.4, Math.max(was, full * 1.25));
+        const gives = (g) => within(len(sub(nearer(elbow, byElbow * g), shoulder)), wasUpper, fullUpper)
+          && within(len(sub(nearer(wrist, byWrist * g), nearer(elbow, byElbow * g))), wasFore, fullFore);
+        if (!gives(1)) {
+          let [ok, not] = [0, 1];
+          for (let n = 0; n < 14; n++) {
+            const g = (ok + not) / 2;
+            if (gives(g)) ok = g;
+            else not = g;
+          }
+          [byElbow, byWrist] = [byElbow * ok, byWrist * ok];
+        }
+        if (Math.max(byElbow, byWrist) < 1) continue;
+        // a bone carried from one pair of ends to another: turned, stretched along itself, and moved
+        const carry = (fromA, fromB, toA, toB) => {
+          const [a, b] = [sub(fromB, fromA), sub(toB, toA)];
+          const axis = cross(a, b);
+          const g = len(b) / len(a);
+          const stretch = [g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, fromA[0] * (1 - g), fromA[1] * (1 - g), fromA[2] * (1 - g), 1];
+          const turned = len(axis) > 1e-6 ? multiply(turnAbout(fromA, unit(axis), angle(a, b)), stretch) : stretch;
+          return multiply(shiftBy(sub(toA, fromA)), turned);
+        };
+        const [elbowTo, wristTo] = [nearer(elbow, byElbow), nearer(wrist, byWrist)];
+        const upperTo = carry(shoulder, elbow, shoulder, elbowTo);
+        put(`${side} upper arm`, multiply(upperTo, upper));
+        const foreTo = carry(elbow, wrist, elbowTo, wristTo);
+        for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) if (get(name)) put(name, multiply(foreTo, get(name)));
+        const s = (lensLength - wrist[2] - byWrist) / (lensLength - wrist[2]);
+        const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
+        for (const name of handParts(side)) if (get(name)) put(name, multiply(slide, get(name)));
       }
     }
     rejoin();

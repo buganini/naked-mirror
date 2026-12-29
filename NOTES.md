@@ -328,6 +328,20 @@ wrung round the bones:
     The hand itself is still drawn by the free-hand path, which lands its fingertips on their
     landmarks (0 px on the finger-on-the-nose frame; through the arm path it was 15-17). The forearm
     is laid flat to the hand, with no turn of its own.
+- **One hand reported twice (the ghost hand).** With a hand resting on the cheek the hand model returned
+  the same hand as both "Left" and "Right" (landmarks all but coincident) and the pose model put both
+  wrists on it, so a second hand and arm were drawn beside the real one. A hand whose landmarks lie
+  within 0.3 of a palm of an earlier hand's is dropped; and when both pose wrists sit within 0.8 of a
+  palm of each other on the only hand found there, the hand goes to the surer wrist (the nearer, when
+  equally sure) and the other wrist, with its pose knuckles, counts as not seen. Risk taken knowingly:
+  two hands clasped with only one of them found would lose an arm below the elbow.
+- **A forearm through the head.** The pass that keeps a hand out of the face only looked at the hand, and
+  only at a dome from brow to chin. `inside()` now has a second dome for the forehead and crown, and
+  after the hand is clear the forearm is sampled along its length: elbow and wrist each come nearer the
+  camera along their own lines of sight by what their part needs, the upper arm swinging to the elbow,
+  within the same give (0.8-1.4) as a sliding hand. Only tested on frames made up from others (no
+  captured frame of an arm across the brow yet); one made-up frame, with the elbow put at ear depth
+  beside the face, came out worse (0 -> 49 mm inside), which is why this needs a real frame.
 - **A hand the edge of the picture cuts off** (more than two of its landmarks outside). The hand model
   draws the part it cannot see, stretched: the palm came out nearly as long as the forearm and the wrist
   75 px from where the pose model had it. The forearm, ending at that wrist, was foreshortened to 0.72 of
