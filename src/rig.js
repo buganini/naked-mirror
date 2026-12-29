@@ -82,12 +82,16 @@ const POSE = {
 
 // [finger, its first hand landmark]: thumb 1–4, index 5–8, middle 9–12, ring 13–16, little 17–20
 const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['little', 17]];
-// How far a finger's joints bend, in radians, by the joint's name in the skeleton tree: toward the palm
-// (positive) and back the other way (negative)
-const FLEX = { metacarpophalangeal: [-0.5, 1.75], 'proximal interphalangeal': [-0.12, 2.0], 'distal interphalangeal': [-0.2, 1.5] };
-// The thumb's: it closes across the palm, toward the little finger, and its first joint (a saddle at the
-// wrist) is measured from where the thumb rests in the atlas
-const THUMB_FLEX = { carpometacarpal: [-0.7, 1.0], metacarpophalangeal: [-0.3, 1.1], interphalangeal: [-0.5, 1.5] };
+// How far a finger's joints bend, by the joint's name in the skeleton tree: back toward the back of the
+// hand, and closed toward the palm, in degrees. The figures are the AAOS's normal ranges (Joint Motion:
+// Method of Measuring and Recording, 1965) as commonly quoted; the original was not checked.
+const range = (back, closed) => [(-back * Math.PI) / 180, (closed * Math.PI) / 180];
+const FLEX = { metacarpophalangeal: range(45, 90), 'proximal interphalangeal': range(0, 100), 'distal interphalangeal': range(10, 90) };
+// The thumb's: it closes across the palm, toward the little finger. Its first joint (a saddle at the
+// wrist) is measured from where the thumb rests in the atlas, along that one slanted axis; the AAOS gives
+// that joint as flexion 15, extension 20 and abduction 70 on separate axes, which does not carry over, so
+// its range here is an estimate.
+const THUMB_FLEX = { carpometacarpal: range(40, 57), metacarpophalangeal: range(0, 50), interphalangeal: range(20, 80) };
 const apply = (m, p) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
 
 // Typical width (mm) of each limb segment at its middle, skin included, for a body of the atlas's size

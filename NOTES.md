@@ -182,16 +182,21 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **Which way a finger leans:** a bone that looks shorter than it is could lean toward the camera or
   away, and the two look alike in the picture. The skeleton tree settles it: each finger segment turns on
   a named joint (metacarpophalangeal, proximal and distal interphalangeal), a hinge that closes toward
-  the palm and opens hardly at all the other way (−0.5…1.75, −0.12…2.0 and −0.2…1.5 rad). With the palm
+  the palm and opens little the other way (back 45° / closed 90°, 0° / 100° and 10° / 90°). With the palm
   placed, the place that would bend a joint backward is out. Only when both places are within range does
   the hand model's depth choose. On a captured frame of a finger on the nose the hand model had the
   fingertip nearer the camera than the knuckle; the limits put it toward the face. (A rule that fingers
   over the face point at the face did the same for that frame and was dropped for this.) The thumb has
   limits of its own: it closes across the palm, toward the little finger, and its saddle joint at the
-  wrist is measured from where the thumb rests in the atlas (−0.7…1.0, then −0.3…1.1 and −0.5…1.5).
-  These ranges, like the fingers', are typical figures put in by hand, not taken from a cited source or
-  fitted to people; the tree itself (which segment hangs on which, and the joints' names) is written out
-  in `tools/build-models.mjs`, and only the pivots are measured from BodyParts3D's bones. Fingers may come within 7 mm of the face, the palm 18 mm.
+  wrist is measured from where the thumb rests in the atlas
+  (back 40° / closed 57°, then 0° / 50° and 20° / 80°).
+  The ranges are the AAOS's normal ranges of motion (*Joint Motion: Method of Measuring and Recording*,
+  1965) as they are commonly quoted; the original table was not found to check against, and other
+  reproductions differ by 10–25° here and there. The exception is the thumb's saddle joint, which the
+  AAOS gives on separate axes (flexion 15°, extension 20°, abduction 70°) and which is measured here along
+  one slanted axis, so that range is an estimate. The limits only decide between two places, by which is
+  further outside its range, so a hand that goes a little past normal is still drawn.
+  The tree itself (which segment hangs on which, and the joints' names) is written out in `tools/build-models.mjs`, and only the pivots are measured from BodyParts3D's bones. Fingers may come within 7 mm of the face, the palm 18 mm.
 - **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
   hidden; with a body in view that side's forearm is left out. Its palm is sized by its length and its width separately, and its finger
   bones end on their landmarks' lines of sight like an arm's hand's do: on a captured frame (a finger on
