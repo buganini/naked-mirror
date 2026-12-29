@@ -1194,3 +1194,11 @@ head tipped 26 degrees with the chest at 56, the head held up and looking ahead 
   drag moves it off the middle and it is kept at that offset; zooming in on another part changes the
   focus; zoomed all the way out there is none. The part's place is its middle in the atlas carried by
   the bone it is weighted to most (`locate` in scene.js), not a pixel read back from the canvas.
+
+### One half of the body drawn wrongly after turning the view
+
+The user, turning back from the side view: half the body is not drawn properly. The muscles are
+see-through and write their depth, and they were always drawn in the atlas's order, so a muscle drawn
+early and in front stopped the ones behind it from being drawn, on whichever side the turn put it in
+front. They are now given a draw order every frame from the depth of their posed middle (`middleOf`),
+furthest first.

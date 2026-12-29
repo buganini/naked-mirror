@@ -303,6 +303,11 @@ export function createRenderer(glCanvas) {
       const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !(solved.hidden && item.hangsOn.some((name) => solved.hidden.has(name))) && !solved.unseen?.has(item.mainSegment);
       item.mesh.visible = !!shown;
       if (!shown) continue;
+      // The see-through parts are drawn from the furthest to the nearest, whichever way the body is
+      // turned. (They were always drawn in the atlas's order: each writes its depth, so one drawn early
+      // and in front kept those behind it from being drawn at all, and that fell on different parts,
+      // one side of the body more than the other, as the view turned.)
+      if (item.kind === 'muscle') item.mesh.renderOrder = 1e6 + middleOf(item).z;
       const m = item.material;
       if (item.kind === 'muscle') {
         const s = muscleState(item.base, item.side, solved, input.blend);
@@ -367,10 +372,8 @@ export function createRenderer(glCanvas) {
   // Where a part is in the picture as last drawn, as fractions of the whole canvas from its top left
   // (whatever the zoom): its middle in the atlas, carried by the bone most of it hangs from
   const spot = new THREE.Vector3();
-  function locate(id) {
-    const item = meshes.find((m) => m.id === id);
-    const [w, h] = size;
-    if (!item || !lastSolve || !w) return null;
+  // (puts the part's middle, as now posed and turned, in `spot`)
+  function middleOf(item) {
     if (!item.middle) {
       const at = item.mesh.geometry.getAttribute('position');
       const skin = item.mesh.geometry.getAttribute('skinIndex');
@@ -385,7 +388,13 @@ export function createRenderer(glCanvas) {
       }
       item.middle = { at: sum.map((x) => x / at.count), bone: +Object.keys(count).sort((a, b) => count[b] - count[a])[0] };
     }
-    spot.fromArray(item.middle.at).applyMatrix4(bones[item.middle.bone].matrixWorld);
+    return spot.fromArray(item.middle.at).applyMatrix4(bones[item.middle.bone].matrixWorld);
+  }
+  function locate(id) {
+    const item = meshes.find((m) => m.id === id);
+    const [w, h] = size;
+    if (!item || !lastSolve || !w) return null;
+    middleOf(item);
     const lens = camera.position.z; // (the camera looks down its axis from the picture's middle)
     const near = lens / (lens - spot.z);
     return [0.5 + ((spot.x - w / 2) * near) / w, 0.5 - ((spot.y - h / 2) * near) / h];
