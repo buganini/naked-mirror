@@ -968,3 +968,12 @@ the shoulders' depth, 0 to 30 px, and the head rides on the chest. It is a fixed
 shoulders' middle is at one depth at every 10 ms of the loop. In 24 frames of playback the head keeps
 its size.
 
+"The head's size is still not steady." Measured by running the rig on the demo outside the page
+(`headsize.mjs`, scratch): the head's scale went from 0.497 down to 0.420 whenever it turned. The rig
+filters a face landmark's depth harder than its place in the picture (0.5 Hz against 1.2), so in a quick
+turn the face narrows in the picture before its depth says why, and the head is sized from a width
+that looks short: asked for 0.55 rad, the rig had reached 0.25. That is the rig's behaviour with a
+camera too, and it is left alone; the demo turns its head more slowly instead (the reading averaged
+over 0.6 s, held to ±0.5 rad). Scale now 0.470–0.484 over the loop, against 0.476–0.482 with no turn
+at all.
+

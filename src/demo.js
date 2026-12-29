@@ -166,19 +166,21 @@ export function demoFrame(t) {
     set(id, place[id]);
   });
   // The head: the neck keeps its length and stands on the middle of the shoulders, and the head turns
-  // as far as the captured nose sits to one side of the ears, read over a fifth of a second so it does
-  // not twitch; the made-up face is turned by the same angle.
+  // as far as the captured nose sits to one side of the ears; the made-up face is turned by the same
+  // angle. The reading is averaged over 0.6 s: the rig follows a face's depth more slowly than its place
+  // in the picture, so a head that turns quickly is taken for a narrower one and drawn smaller.
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const reading = (when) => {
     const r = sample(when);
     const x = (id) => r[2 + POINTS.indexOf(id) * 3];
     return [x(0) - (x(7) + x(8)) / 2, (x(7) + x(8)) / 2 - (x(11) + x(12)) / 2];
   };
-  const spread = [-0.1, -0.05, 0, 0.05, 0.1].map((d) => reading(t + d));
+  const TURN_OVER = 0.3; // seconds either side
+  const spread = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((d) => reading(t + d * TURN_OVER));
   const [noseOff, headOff] = [0, 1].map((k) => spread.reduce((sum, v) => sum + v[k], 0) / spread.length);
   const chest = { x: (place[11].x + place[12].x) / 2, y: (place[11].y + place[12].y) / 2, z: (place[11].z + place[12].z) / 2 };
   const head = { x: chest.x + clamp(headOff * 0.5, -12, 12), y: chest.y - 126, z: chest.z };
-  const facing = clamp(Math.asin(clamp(noseOff / 70, -1, 1)) * 1.5, -0.7, 0.7);
+  const facing = clamp(Math.asin(clamp(noseOff / 70, -1, 1)) * 1.5, -0.5, 0.5);
   const onHead = (v) => ({ x: head.x + v.x * Math.cos(facing) + v.z * Math.sin(facing), y: head.y + v.y, z: head.z - v.x * Math.sin(facing) + v.z * Math.cos(facing) });
   place[0] = onHead({ x: 0, y: 20, z: 70 });
   place[7] = onHead({ x: 42, y: 0, z: 0 });
