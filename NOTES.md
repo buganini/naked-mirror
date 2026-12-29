@@ -655,6 +655,27 @@ Web, WebGPU, 44–61 ms a frame on the M2 (MoveNet 24).
   0.31, 0.19). The arm is solved on five of the six; on `s3` neither model has the elbow.
 - Not tried with the camera.
 
+### Lost joints carried by optical flow
+
+For the frames where a 2D model drops a joint it had a moment before. Lucas–Kanade in three pyramid
+levels on the picture at 320 across (`src/flow.js`), chosen over a correlation-filter tracker such as
+MOSSE: it follows a point rather than a box, and following it back again says whether it was lost.
+Shoulders to ankles of the 2D models only. A joint the model scored last frame and not this one is
+moved with the picture under it, for twelve frames at most, unless the patch is too plain to follow, does
+not come back to within 0.7 px when followed back, moved over a twentieth of the picture's width, or is
+farther from its parent joint than 1.4 of the bone. The copied frame lists them in `rtmw.carried`.
+
+- Synthetic texture shifted whole: up to 11 px a frame at 320 across (44 px at 1280) followed to under
+  0.05 px, 1–4 of 40 points refused; at 20 px, 29 of 40 refused and one wrong by 37 px got through,
+  which the limit on the step now refuses. A plain wall: refused. 1.8 ms a point in Node.
+- `s1` moved 7, 3 px a frame with the right elbow and wrist taken away from frame 5 (`tracker.blind`,
+  there for this): both stayed within 1 px of where the model had them, for twelve frames, then let go.
+  Same with MoveNet and RTMO-s.
+- What it cannot tell: a joint that goes behind something keeps the patch of whatever now covers it,
+  and a patch of background beside a thin arm stays where it is while the arm leaves. Twelve frames is
+  the bound on both. Not tried with the camera, and the frame times measured in this run were too
+  unsteady to say what it costs (the grey copy is 1 ms).
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with

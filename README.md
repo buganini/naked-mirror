@@ -111,6 +111,7 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 
 - `Makefile` — `make run`: Python environment, models and the server in one step
 - `tools/serve.py` — the local server: nothing cached, and RTMW3D inference when ONNX Runtime is installed
+- `src/flow.js` — Lucas–Kanade optical flow, which carries a joint along when a 2D model drops it for a few frames
 - `src/rtmw.js` — RTMW3D as the tracker (on the local server or in the browser), MoveNet as the tracker, and the depth by bone lengths
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model

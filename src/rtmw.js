@@ -11,6 +11,8 @@
 // in the crop, metres) and `scores` 1×133. A copy in .cache/rtmw/ beside the page is used when there is
 // one.
 
+import { pyramid, followSurely } from './flow.js';
+
 const params = new URLSearchParams(location.search);
 const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${params.get('ort') ?? '1.27.0'}/dist/`;
 const MODEL_HOME = 'https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx/resolve/main/onnx/';
@@ -148,7 +150,7 @@ async function moveNet(file) {
   };
   await run(new Uint8ClampedArray(side * side * 4)); // compiles the shaders, which takes seconds
   // MoveNet's best point on a person close to the camera scores 0.55–0.85, and under 0.2 on an empty room
-  return { size: [side, side], nobody: 0.3, run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
+  return { size: [side, side], nobody: 0.3, flow: true, run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
 }
 
 // RTMO-s (OpenMMLab, Apache-2.0): a 2D model that finds every person in a 640×640 picture in one pass,
@@ -202,8 +204,11 @@ async function rtmo() {
   // It is shown the whole picture every time, on the grey it was trained with. Shown a crop about the
   // points of the frame before, as the other models are, the crop drew in on what was found and what was
   // not found stayed lost: an elbow scoring 0.88 in the whole picture scored 0.00 in the crop.
-  return { size: [side, side], nobody: 0.3, whole: true, fill: 'rgb(114,114,114)', run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
+  return { size: [side, side], nobody: 0.3, flow: true, whole: true, fill: 'rgb(114,114,114)', run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
 }
+
+// Each limb joint's parent and the bone between them, metres
+const PARENT = { 7: [5, 0.284], 8: [6, 0.284], 9: [7, 0.248], 10: [8, 0.248], 13: [11, 0.404], 14: [12, 0.404], 15: [13, 0.357], 16: [14, 0.357] };
 
 // Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
 const BONE = { upperArm: 0.284, forearm: 0.248, thigh: 0.404, shank: 0.357, shoulders: 0.303, ears: 0.152, trunk: 0.511, palmWide: 0.08, palmLong: 0.095 };
@@ -223,6 +228,11 @@ export async function createRtmw(choice) {
   let perMetre = 0; // pixels to a metre at the person, kept steady across frames
   let busy = false;
   const had = { Left: false, Right: false }; // which hands were there last frame
+  const small = document.createElement('canvas'); // the picture at 320 across, for optical flow
+  small.width = 320;
+  const smallContext = small.getContext('2d', { willReadFrequently: true });
+  let before = null; // the last frame's grey pyramid
+  const kept = new Map(); // joints known in the last frame: where, and for how many frames by flow alone
   const bent = { Left: null, Right: null }; // which way each arm's bones were taken to lean last frame
   // How long each arm bone is on this person, as a share of the atlas's for a body of this size: the
   // longest it has looked. People differ, and so does where a model puts a shoulder.
@@ -368,6 +378,15 @@ export async function createRtmw(choice) {
     context.drawImage(source, 0, 0, w, h);
     context.setTransform(1, 0, 0, 1, 0, 0);
     const image = picture?.(); // taken now, of the very frame the model is about to see
+    let now = null; // the same frame small and grey, for following a lost joint into it
+    if (model.flow) {
+      small.height = Math.round((small.width * h) / w);
+      smallContext.drawImage(source, 0, 0, small.width, small.height);
+      const rgba = smallContext.getImageData(0, 0, small.width, small.height).data;
+      const grey = new Float32Array(small.width * small.height);
+      for (let i = 0; i < grey.length; i++) grey[i] = rgba[i * 4] * 0.3 + rgba[i * 4 + 1] * 0.59 + rgba[i * 4 + 2] * 0.11;
+      now = pyramid(grey, small.width, small.height);
+    }
     const pixels = context.getImageData(0, 0, IN_W, IN_H).data;
     const { k, scores } = await model.run(pixels);
     // back from the crop into the picture; the depth stays in metres about the pelvis
@@ -381,7 +400,36 @@ export async function createRtmw(choice) {
     // A foot's points count only when its ankle does: with the legs out of the picture the model still
     // puts toes and heels somewhere, scoring up to 0.5 (seen on a raised hand and on an air conditioner)
     const ankle = (i) => (i < 17 || i > 22 ? i : i < 20 ? 15 : 16);
-    const seen = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i);
+    const scored = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i) && !tracker.blind?.has(i);
+    // A 2D model that stops finding a joint it had (shoulders to ankles): the joint is carried along with
+    // the picture under it, by optical flow from the last frame, for up to twelve frames. Not when the
+    // patch cannot be followed there and back, moved more than a twentieth of the picture's width, or
+    // ends up farther from its parent joint than the bone could reach.
+    const carried = new Set();
+    if (now) {
+      const gone = top < (model.nobody ?? NOBODY);
+      const scale = small.width / w;
+      for (let i = 5; i < 17 && !gone; i++) {
+        if (scored(i)) {
+          kept.set(i, { x: points[i][0], y: points[i][1], age: 0 });
+          continue;
+        }
+        const was = kept.get(i);
+        kept.delete(i);
+        if (!was || !before || was.age >= 12) continue;
+        const to = followSurely(before, now, was.x * scale, was.y * scale)?.map((v) => v / scale);
+        if (!to || !inside(to) || Math.hypot(to[0] - was.x, to[1] - was.y) > w / 20) continue;
+        const [parent, bone] = PARENT[i] ?? [];
+        if (bone && perMetre && Math.hypot(to[0] - points[parent][0], to[1] - points[parent][1]) > bone * perMetre * 1.4) continue;
+        points[i][0] = to[0];
+        points[i][1] = to[1];
+        kept.set(i, { x: to[0], y: to[1], age: was.age + 1 });
+        carried.add(i);
+      }
+      if (gone) kept.clear();
+      before = now;
+    }
+    const seen = (i) => carried.has(i) || scored(i);
     const found = (i) => seen(i) && seen(ankle(i));
     const cut = { left: false, right: false, top: false, bottom: false };
     for (let i = 0; i < 133; i++) {
@@ -462,12 +510,13 @@ export async function createRtmw(choice) {
       hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? (depth[i] * perMetre) / w : 0 })));
       handedness.push(name);
     }
-    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image, rules: told } };
+    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image, rules: told, carried: [...carried] } };
   }
 
   const tracker = {
     file: choice,
     height: 0, // of the picture last fed
+    blind: null, // for trying the flow out: a Set of points to take as not found
     // where the model runs, for the status line: 'WebGPU', 'CPU', or 'local server · CoreML'
     get where() {
       return model.where();
