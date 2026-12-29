@@ -578,7 +578,35 @@ On the published page (a build stamped with its commit) the RTMW3D choices are l
   | CoreML, MLProgram format, all units | 24 | 42 |
 
   So a program on the same computer, fed frames over `localhost`, could run it in real time; the format
-  has to be MLProgram. Cropping, sending the frame and decoding are not in these numbers. Not built. It is a far larger network, the crop is read back to the
+  has to be MLProgram. Cropping, sending the frame and decoding are not in these numbers. Not built.
+
+### The 16-bit file loses depth on a GPU
+
+`rtmw3d-l-fp32.onnx` (230 MB, same Hugging Face repository) against the 16-bit file, on `s1`–`s5`, the
+whole picture as the crop. Reference: the 32-bit file on the CPU. Counted over the 516 points that score
+above 0.3 there; x and y in px of a 1280-wide frame, depth in mm.
+
+| File, backend | ms | x,y off by > 5 px | depth off by > 10 mm | > 50 mm | worst |
+|---|---|---|---|---|---|
+| 32-bit, native CPU (threads) | 141 | reference | | | |
+| 32-bit, native CoreML | 29 | 0 | 0 | 0 | 0 px, 8 mm |
+| 16-bit, native CPU (threads) | 169 | 0 | 1 | 1 | 2 px, 91 mm |
+| 16-bit, native CoreML | 24 | 8 | 24 | 17 | 187 px, 272 mm |
+| 32-bit, browser WebGPU | 92–99 | 0 | 0 | 0 | 0 px, 0 mm |
+| 16-bit, browser WebGPU | 77–86 | 5 | 47 | 23 | 211 px, 785 mm |
+
+(In the browser the reference is the 32-bit file on WASM, 900–980 ms.)
+
+- The 32-bit file gives the same answer on every backend. The 16-bit file is nearly the same on the CPU
+  and visibly different on a GPU: a few percent of the points get a depth 5–80 cm off, a handful move in
+  the picture. Most points do not move at all (the answer is the best of a row of bins, so it either
+  stays or jumps).
+- The 32-bit file costs almost nothing in speed: 29 against 24 ms on CoreML, about 95 against 80 ms on
+  WebGPU. It is twice the download.
+- **The depth trial above was run with the 16-bit file on WebGPU**, so some of the unsteady depth it found
+  may be this and not the model. Not re-run with the 32-bit file.
+- CoreML's older NeuralNetwork format is as fast as MLProgram with the 32-bit file (29 ms); it was the
+  16-bit file that made it slow (161 ms). It is a far larger network, the crop is read back to the
   CPU for pre-processing, and MediaPipe's face model still runs beside it.
 - **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
   scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but
