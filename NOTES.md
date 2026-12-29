@@ -496,6 +496,29 @@ on the arm to within what "the wrist" means (20–55 px).
 So a 2D model is not a better tracker for this app, but it is a usable second opinion on the elbow and
 wrist when MediaPipe has lost the hand. Not built.
 
+### RTMO-s on five frames
+
+RTMO-s (MMPose, Apache-2.0; one stage, so no person detector; 17 COCO points; `end2end.onnx`, 40 MB, from
+OpenMMLab's `rtmo/onnx_sdk` package, unpacked in `.cache/rtmo/pkg/`). Input is the picture letterboxed
+into 640×640 from the top-left corner on grey 114, BGR, 0–255, not normalised; outputs are `dets`
+(1×N×5) and `keypoints` (1×N×17×3). Run in the page with ONNX Runtime Web on WebGPU, on `s1`–`s5`
+(`s5` is a clawed hand reaching at the lens and hiding the face; MediaPipe found the hand, not the face).
+
+- Against MediaPipe: face median 30 px, shoulders 49 (worst 89), elbows and wrists 50 (worst 162, on `s2`).
+- On `s2` it sides with RTMW3D-L and MoveNet: wrist on the wrist crease (0.98), elbow at the sleeve (0.99).
+- **Its scores mean something.** Points in the picture score 0.9–1.0; of the ten arm points MediaPipe has
+  out of the picture or unseen, nine score ≤ 0.1 and one 0.42. MoveNet scores the same kind of point
+  0.3–0.6 either way, and MediaPipe's own visibility was 0.87–0.91 on the two joints it had wrong on `s2`.
+- It reports extra "people" on `s2` (0.40 and 0.30) made of nothing but two wrist points on the big hand;
+  the real one scores 0.92, so the best box is the one to take.
+- `s5` settles nothing: the wrist is hidden behind the palm and the four models put it in four places
+  60–110 px apart.
+- 100–270 ms a frame, but measured in a hidden pane on the first few runs, so no guide to real speed.
+
+Of the three 2D models tried this is the one worth having as a second opinion: small, permissively
+licensed, no detector, and it knows when a joint is not there. It is still only 17 points with no depth,
+hands or face. Not built into the app.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
