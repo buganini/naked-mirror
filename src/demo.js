@@ -167,6 +167,20 @@ export function demoFrame(t) {
     place[id] = { x: hips.x + row[2 + k * 3], y: hips.y + row[3 + k * 3], z: row[4 + k * 3] };
     set(id, place[id]);
   });
+  // A hand in front of the trunk is in front of it: the capture has almost no depth for a forearm seen
+  // at its full length, which left the wrists in the plane of the hips, inside the belly, and the rig
+  // pushing the fingers out of it any way it could. A wrist over the trunk is brought forward to clear
+  // the belly, and its elbow back by a third as much; the nearer the trunk's edge, the less.
+  const step = (lo, hi, v) => { const u = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); return u * u * (3 - 2 * u); };
+  for (const [e, w] of [[13, 15], [14, 16]]) {
+    const over = (1 - step(95, 150, Math.abs(place[w].x - hips.x))) * step(-330, -260, place[w].y - hips.y) * (1 - step(20, 70, place[w].y - hips.y));
+    const short = Math.max(0, 95 - place[w].z) * over;
+    place[w] = { ...place[w], z: place[w].z + short };
+    place[e] = { ...place[e], z: place[e].z - short / 3 };
+    set(w, place[w]);
+    set(e, place[e]);
+  }
+
   // The head: the neck keeps its length and stands on the middle of the shoulders, and the head turns
   // as far as the captured nose sits to one side of the ears; the made-up face is turned by the same
   // angle. The reading is averaged over 0.6 s: the rig follows a face's depth more slowly than its place
@@ -217,25 +231,19 @@ export function demoFrame(t) {
     set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
   }
 
-  // Fists: knuckles along the forearm, turned as a forearm at rest has them: the thumb on the side the
+  // Hands, loosely open (a tight fist seen from its back, over the trunk, the rig draws with straight
+  // or tangled fingers; a loose hand it draws the same everywhere): knuckles along the forearm, turned
+  // as a forearm at rest has them: the thumb on the side the
   // elbow folds toward (toward the shoulder), so the palm faces across the elbow's hinge. That comes
   // from the arm itself, so it is always a hand the wrist can hold. With the arm nearly straight there
   // is no fold to go by, and the thumb goes up and toward the camera instead; the two are mixed by how
-  // bent the elbow is. Directions are read over a tenth of a second, since the fingers show every
-  // tremor of the forearm four times over. The left hand is the mirrored one.
+  // bent the elbow is.  The right hand is the mirrored one.
   const REF = { x: 0, y: 0.5, z: -0.866 }; // little-finger side for a straight arm: down and away
   for (const [sh, e, w] of [[11, 13, 15], [12, 14, 16]]) {
     const Wr = place[w];
-    const way = { x: 0, y: 0, z: 0 };
-    const back = { x: 0, y: 0, z: 0 }; // from the shoulder to the elbow
-    for (const d of [-0.05, -0.025, 0, 0.025, 0.05]) {
-      const r = sample(t + d);
-      const at = (id, k) => r[2 + POINTS.indexOf(id) * 3 + k];
-      ['x', 'y', 'z'].forEach((axis, k) => {
-        way[axis] += at(w, k) - at(e, k);
-        back[axis] += at(e, k) - at(sh, k);
-      });
-    }
+    const [Sh, El] = [place[sh], place[e]];
+    const way = { x: Wr.x - El.x, y: Wr.y - El.y, z: Wr.z - El.z };
+    const back = { x: El.x - Sh.x, y: El.y - Sh.y, z: El.z - Sh.z }; // from the shoulder to the elbow
     const fd = norm(way);
     const upper = norm(back);
     const off = (v) => {
@@ -246,7 +254,7 @@ export function demoFrame(t) {
     const rest = norm(off(REF));
     const bent = Math.min(1, Math.hypot(fold.x, fold.y, fold.z) / 0.5);
     const across = norm({ x: fold.x * bent + rest.x * (1 - bent) * 0.5, y: fold.y * bent + rest.y * (1 - bent) * 0.5, z: fold.z * bent + rest.z * (1 - bent) * 0.5 });
-    const hand = synthHand(Wr, fd, across, 46, 1, w === 15);
+    const hand = synthHand(Wr, fd, across, 46, 0.3, w === 16);
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 

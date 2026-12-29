@@ -1006,3 +1006,14 @@ fist against the belly) is still a muddle.
 Copy frame with the demo playing copied nothing (pose, hands and face all null): it read the camera's
 last result. It now copies the demo's own frame at that moment, with its time as `demo`.
 
+Two Copy frames from the user (demo 4.199 and 16.231 s; "right hand", "left hand"): each time the hand
+over the trunk, drawn with straight or tangled fingers while the other, out to the side, was a fist.
+Tried and seen side by side at those frames: which hand is mirrored (three ways) makes no visible
+difference; bringing a wrist that is over the trunk 95 px forward of the hips, clear of the belly (kept:
+the capture had it in the hips' plane), does not cure it; nor does the fist's tightness, at 0.55 or 0.8.
+At 0.3, a loosely open hand, the rig draws the same natural hand in all four frames tried, so the demo's
+hands are that now. Why the rig cannot draw a tight fist seen from its back is not found; it is the
+made-up landmarks it is given (fingertips folded inside the palm), not something a camera frame has
+shown. The hand's direction is taken from the arm as placed, no longer averaged over time: largest
+finger step about the wrist 3.5 px per 10 ms.
+
