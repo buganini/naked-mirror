@@ -283,6 +283,39 @@ Errors on the captured frames after the changes above (pixels in a 1280 × 720 f
 - The angle of view is assumed, not measured.
 - Which hand is which, for a hand with no arm, rests on the hand model's label.
 
+## MediaPipe: one holistic model
+
+The body, hands and face used to come from three models run one after another on the same frame (pose
+heavy, hand, face; `@mediapipe/tasks-vision` 0.10.14), each finding its own person. They now come from the
+holistic model of 1.5.0 (`holistic_landmarker.task`, 14 MB): it finds the body, then looks for each hand
+and the face where the body has them. `src/main.js` turns its answer into what the rig already took, so
+the rig is unchanged.
+
+- **Which hand:** its left hand is the one at the body's left wrist, so it is handed to the rig as `Left`.
+- **Hand and face points** carry a visibility of 0 (only the body's points have one), so the landmark dots
+  no longer go by it for them.
+- **No part can be left out:** unticking a region drops its answer, not its work.
+- **One person only.**
+- With RTMW3D the face still comes from the face model alone.
+
+Tried on four still pictures fed in as the camera (headless Chrome, software rendering, so no speeds):
+
+| Picture | Three models | Holistic |
+|---|---|---|
+| Standing, whole body, far off | body, one hand, no face | body, both hands, face |
+| Head and shoulders, arms crossed | not run | body, both hands, face |
+| Warrior pose, face in profile | not run | body, both hands, no face |
+| Hands held over the face | body (poor), both hands, no face | body (poor), one hand, no face |
+
+So small hands and a small face are found more often, and a hand the body's wrist does not lead to is
+lost. Not tried: a real camera, a hand with no body in view, more than one person, and how fast it runs.
+
+What this changes elsewhere:
+
+- `src/guard.js` checked the pose against a face found on its own. The face now comes from where the pose
+  has the head, so it is a weaker second opinion than the figures under *When the pose model is wrong* show.
+- The pose model inside the bundle is not named; the whole bundle is smaller than the heavy pose model was.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with

@@ -3,13 +3,13 @@ import { demoFrame, DEMO_SIZE } from './demo.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType, menuWord } from './i18n.js';
 import { RTMW_MODELS, createRtmw } from './rtmw.js';
 
-const MP_VERSION = '0.10.14';
+const MP_VERSION = '1.5.0';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
 const MODEL_BASE = 'https://storage.googleapis.com/mediapipe-models';
-// The heavy pose model is the most accurate and stable but too slow for phones, which get the full model
-const POSE_VARIANT = matchMedia('(pointer: coarse)').matches ? 'full' : 'heavy';
-const POSE_MODEL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_${POSE_VARIANT}/float16/1/pose_landmarker_${POSE_VARIANT}.task`;
-const HAND_MODEL = `${MODEL_BASE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
+// One bundle for the body, both hands and the face: the hands and the face are looked for where the body
+// has them, so all three belong to the same person
+const HOLISTIC_MODEL = `${MODEL_BASE}/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task`;
+// The face model on its own, for when RTMW3D finds the body
 const FACE_MODEL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 
 const $ = (id) => document.getElementById(id);
@@ -65,7 +65,7 @@ function setStageSize(w, h) {
   stage.style.setProperty('--ar', (w / h).toFixed(4));
 }
 
-// ---------- Detectors (each region's models load the first time it is needed) ----------
+// ---------- Detectors (each loads the first time it is needed) ----------
 
 let visionPromise = null;
 function loadVision() {
@@ -87,12 +87,12 @@ async function createTask(pick, modelAssetPath, extra) {
   }
 }
 
-// One entry per model: the pose model serves arms, torso and legs; the hand model only the arms
-const detectors = { pose: null, hands: null, face: null };
-const loading = { pose: null, hands: null, face: null };
+// The holistic model serves every region. It has no part that can be left out, so a region that is not
+// wanted is still worked out and only its answer is dropped. The face model alone goes with RTMW3D.
+const detectors = { holistic: null, face: null };
+const loading = { holistic: null, face: null };
 const loaders = {
-  pose: () => createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1, outputSegmentationMasks: true }),
-  hands: () => createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
+  holistic: () => createTask((lib) => lib.HolisticLandmarker, HOLISTIC_MODEL, { outputFaceBlendshapes: true, outputPoseSegmentationMasks: true }),
   face: () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
 };
 
@@ -112,9 +112,9 @@ function ensureDetector(region) {
 }
 
 // ---------- Tracking model ----------
-// What finds the body and hands in the picture: MediaPipe's pose and hand models, or RTMW3D (one network
-// for both, run with ONNX Runtime Web; see rtmw.js). The face is MediaPipe's either way. Chosen on the
-// welcome card and remembered.
+// What finds the body and hands in the picture: MediaPipe's holistic model (which finds the face too), or
+// RTMW3D (one network for both, run with ONNX Runtime Web; see rtmw.js) with MediaPipe's face model beside
+// it. Chosen on the welcome card and remembered.
 
 const trackerSelect = $('optTracker');
 trackerSelect.add(new Option('MediaPipe', 'mediapipe'));
@@ -168,7 +168,7 @@ function showTracking() {
   if (mode !== 'camera') return;
   const label = [...trackerSelect.options].find((option) => option.value === (rtmwWanted ?? 'mediapipe'))?.textContent ?? '';
   const fps = `${perSecond.toFixed(0)} fps`;
-  if (!rtmwWanted) trackingEl.textContent = `${label} · pose ${POSE_VARIANT}, hands, face · ${fps}`;
+  if (!rtmwWanted) trackingEl.textContent = `${label} · holistic · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
   else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
   // the pose model's answer was thrown out for disagreeing with the face, and the last good one is being carried
@@ -262,29 +262,32 @@ function detect(now) {
       }
     }
   } else if (want.arms || want.torso || want.legs || want.face) {
-    if (detectors.pose) {
+    if (detectors.holistic) {
       analysed++;
-      const result = detectors.pose.detectForVideo(video, now);
-      out.pose = result.landmarks[0] ?? null;
-      out.world = result.worldLandmarks?.[0] ?? null; // the same landmarks in the body's own space, in metres
+      const result = detectors.holistic.detectForVideo(video, now);
+      const first = (list) => (list?.[0]?.length ? list[0] : null);
+      out.pose = first(result.poseLandmarks);
+      out.world = first(result.poseWorldLandmarks); // the same landmarks in the body's own space, in metres
       // The person's silhouette, used to fit the limbs' thickness. Builds change slowly, so it is only
       // read back from the GPU a couple of times a second.
-      const mask = result.segmentationMasks?.[0];
+      const mask = result.poseSegmentationMasks?.[0];
       if (mask) {
         if (out.pose && maskTurn++ % 12 === 0) out.mask = { data: mask.getAsFloat32Array().slice(), width: mask.width, height: mask.height };
         mask.close();
       }
-    } else ensureDetector('pose');
+      if (want.arms) {
+        // The model's left hand is the one at the body's left wrist, so it is the person's own left
+        const found = [['Left', first(result.leftHandLandmarks)], ['Right', first(result.rightHandLandmarks)]].filter(([, hand]) => hand);
+        out.hands = found.map(([, hand]) => hand);
+        out.handedness = found.map(([side]) => side);
+      }
+      if (want.face) {
+        out.face = first(result.faceLandmarks);
+        out.blend = Object.fromEntries((result.faceBlendshapes?.[0]?.categories ?? []).map((c) => [c.categoryName, c.score]));
+      }
+    } else ensureDetector('holistic');
   }
-  if (want.arms && !rtmwWanted) {
-    if (detectors.hands) {
-      const hands = detectors.hands.detectForVideo(video, now);
-      out.hands = hands.landmarks;
-      // which hand each is, as the hand model names it (for a mirrored picture)
-      out.handedness = hands.handedness?.map((names) => names[0]?.categoryName ?? null) ?? [];
-    } else ensureDetector('hands');
-  }
-  if (want.face) {
+  if (want.face && rtmwWanted) {
     if (detectors.face) {
       const face = detectors.face.detectForVideo(video, now);
       out.face = face.faceLandmarks[0] ?? null;
@@ -350,17 +353,18 @@ function draw(input, now) {
   renderer.render(canvas.width, canvas.height, input, opts, now / 1000, paused);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!opts.points) return;
-  const dots = (list, colour, r) => {
+  // (only the body's points say how visible they are; the hands' and the face's carry a zero there)
+  const dots = (list, colour, r, visible = () => true) => {
     ctx.fillStyle = colour;
     for (const p of list ?? []) {
-      if ((p.visibility ?? 1) < 0.5) continue;
+      if (!visible(p)) continue;
       ctx.beginPath();
       ctx.arc(p.x * canvas.width, p.y * canvas.height, r, 0, Math.PI * 2);
       ctx.fill();
     }
   };
   const r = Math.max(2, canvas.width / 400);
-  dots(input.pose, '#39d98a', r * 1.4);
+  dots(input.pose, '#39d98a', r * 1.4, (p) => (p.visibility ?? 1) >= 0.5);
   for (const hand of input.hands ?? []) dots(hand, '#ffd24d', r);
   if (opts.regions.face && input.face) dots(input.face.filter((_, i) => i % 6 === 0), '#6cc3ff', r * 0.6);
 }

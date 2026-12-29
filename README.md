@@ -12,10 +12,10 @@ Camera frames and detection results never leave the page. All processing runs in
 
 The welcome card's **with** list chooses what finds the body and hands:
 
-- **MediaPipe** (the default) — its pose and hand models.
+- **MediaPipe** (the default) — its holistic model: one bundle (14 MB) that finds the body, then looks for the hands and the face where the body has them, so all three belong to the same person. It follows one person.
 - **RTMW3D** (experimental) — one network for body, feet and hands with a depth for each point, run with ONNX Runtime Web on WebGPU (or the CPU without it). L and X sizes, in 16-, 32- and 8-bit; 59–369 MB, downloaded once from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)) with the runtime from jsDelivr. A copy in `.cache/rtmw/` beside the page is used instead when there is one. Its training data includes sets limited to non-commercial use.
 
-The face is MediaPipe's either way. Processing still happens in the browser only.
+With RTMW3D the face is still MediaPipe's, from its face model alone. Processing still happens in the browser only.
 
 ## Features
 
@@ -23,7 +23,7 @@ The face is MediaPipe's either way. Processing still happens in the browser only
 - **Posed in 3D from the camera** — every limb segment gets its full 3D orientation from the pose landmarks: how far it leans toward or away from the camera is worked out from how much shorter than its real length it looks, and its twist from the next joint along (the forearm for the upper arm, the knuckles for the forearm, the foot for the shank). Muscles therefore stay on their own side of the bone: the biceps is always in front of the humerus, the triceps behind.
 - **Perspective undone, then drawn back** — a camera makes near things big, and the atlas has no perspective in it, so the landmarks are first taken back to real space. Each stays on the line of sight through its place in the picture; how far along that line it is comes from the pose model's 3D reconstruction of the body (metres, no perspective). The skeleton is posed on those points, and the scene is drawn by a pinhole camera with the same lens, so a hand held toward the camera is bigger because it is nearer. The lens is taken to be a typical webcam's (60° across); the body's distance makes up for most of a wrong guess. The reconstruction itself, seen back through the lens, misses the picture by a good tenth of the frame, which is why it is used for depth only. The demo figure is drawn without perspective.
 - **Forearm twist** — turning the palm over rolls the radius round the ulna by up to half a turn. The flesh's share of that roll is spread along the forearm (none at the elbow, all of it at the wrist) over two in-between steps added when the model loads; blending straight between two bones half a turn apart would wring the forearm flat.
-- **A hand on its own** — a hand the hand model finds is drawn even when no arm reaches it (only the hand is in view, or the arm is out of frame).
+- **A hand on its own** — a hand the hand model finds is drawn even when no arm reaches it (the arm is out of frame). The holistic model looks for a hand where the body has it, so it may need some of the body in view to find one (not yet tried with a hand alone).
 - **Fingers** — with the hand model running, each phalanx turns about the head of the bone before it and follows its own landmarks, so a fist is a fist; the long tendons bend through the knuckles with the finger they run along. Hands are matched to arms by where they are, not by the hand model's left/right label.
 - **A forearm that turns the way a forearm does** — the elbow is a hinge, so the ulna keeps the upper arm's axis; turning the palm over is the radius rolling round the ulna (about the line from the head of the radius to the head of the ulna), taking the hand and the muscles that lie on it along.
 - **One skeleton, real joints** — the rig is a tree rooted at the pelvis (`pelvis → waist → chest → neck → head → jaw`, `chest → shoulder girdle → upper arm → forearm → radius → hand → fingers`, `pelvis → thigh → shank → foot → toes`), and every segment turns about the centre of its real joint, found from the bones: the ball of the humerus and of the femur, the condyles at elbow and knee, the head of the capitate, the dome of the talus, the condyles of the jaw. The build prints the tree with every pivot.
@@ -105,7 +105,7 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 - `src/guard.js` — throws out a pose the face model contradicts and carries the last good one instead
 - `src/scene.js` — three.js drawing, muscle shape change, view turning, picking, highlights
 - `src/muscles.js` — shortened/stretched state per muscle from joint angles and blendshapes
-- `src/main.js` — camera, detection models, controls, hover/selection
+- `src/main.js` — camera, detection models (MediaPipe's holistic model, or RTMW3D with MediaPipe's face model), controls, hover/selection
 - `src/demo.js` — synthetic landmarks for the demo animation
 - `src/i18n.js` — secondary-language names (zh-TW), part types, browser language detection
 
