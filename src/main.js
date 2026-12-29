@@ -260,6 +260,28 @@ function attempt(work) {
 }
 
 let maskTurn = 0;
+// Copy frame asks for a small picture of the frame and its silhouette, taken with the very analysis that
+// gave the landmarks, so the three line up
+let shotWanted = false;
+function shrunk(source, sourceWidth, sourceHeight, width, quality) {
+  const small = document.createElement('canvas');
+  [small.width, small.height] = [width, Math.round(width * sourceHeight / sourceWidth)];
+  small.getContext('2d').drawImage(source, 0, 0, small.width, small.height);
+  return small.toDataURL('image/jpeg', quality);
+}
+function shoot(mask) {
+  const shot = { image: shrunk(video, video.videoWidth, video.videoHeight, 480, 0.7) };
+  if (mask) {
+    const [data, full] = [mask.getAsFloat32Array(), document.createElement('canvas')];
+    [full.width, full.height] = [mask.width, mask.height];
+    const pixels = new ImageData(mask.width, mask.height);
+    for (let i = 0; i < data.length; i++) pixels.data.set([data[i] * 255, data[i] * 255, data[i] * 255, 255], i * 4);
+    full.getContext('2d').putImageData(pixels, 0, 0);
+    shot.mask = shrunk(full, mask.width, mask.height, 160, 0.6);
+  }
+  shotWanted = false;
+  return shot;
+}
 function detect(now) {
   const want = regions();
   const out = {};
@@ -287,6 +309,7 @@ function detect(now) {
       // The person's silhouette, used to fit the limbs' thickness. Builds change slowly, so it is only
       // read back from the GPU a couple of times a second.
       const mask = result.poseSegmentationMasks?.[0];
+      if (shotWanted) out.shot = shoot(mask);
       if (mask) {
         if (out.pose && maskTurn++ % 12 === 0) out.mask = { data: mask.getAsFloat32Array().slice(), width: mask.width, height: mask.height };
         mask.close();
@@ -333,8 +356,22 @@ function setPaused(on) {
 }
 btnPause.addEventListener('click', () => setPaused(!paused));
 
-// For bug reports: the landmarks the models gave for the frame on screen, as text. No picture is copied.
+// For bug reports: the landmarks the models gave for the frame on screen, as text. With the camera on it
+// also carries a small picture of that frame (480 px wide) and the person's silhouette, so that what the
+// models were looking at can be studied offline. It goes to the clipboard and nowhere else.
 $('btnCopy').addEventListener('click', async () => {
+  let shot;
+  if (mode === 'camera' && !rtmwWanted && detectors.holistic && video.readyState >= 2) {
+    shotWanted = true;
+    if (paused) {
+      // nothing is being analysed, so the frozen frame is analysed once more for its picture and silhouette
+      try { shot = detect(performance.now()).shot; } catch { /* the landmarks are still worth copying */ }
+    } else {
+      for (let n = 0; n < 60 && !lastResult.shot; n++) await new Promise((next) => requestAnimationFrame(next));
+      shot = lastResult.shot;
+    }
+    shotWanted = false;
+  }
   const round = (list) => list?.map((p) => [p.x, p.y, p.z, p.visibility ?? 1].map((n) => Math.round((n ?? 0) * 1e4) / 1e4)) ?? null;
   const frame = {
     size: [canvas.width, canvas.height],
@@ -355,10 +392,12 @@ $('btnCopy').addEventListener('click', async () => {
     build: /^[0-9a-f]{7,}$/.test($('build').dataset.version) ? $('build').dataset.version : 'local',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
+    image: shot?.image,
+    mask: shot?.mask,
   };
   try {
     await navigator.clipboard.writeText(JSON.stringify(frame));
-    setStatus('Frame copied');
+    setStatus(shot ? 'Frame copied, with its picture' : 'Frame copied');
   } catch {
     setStatus('Could not reach the clipboard');
   }

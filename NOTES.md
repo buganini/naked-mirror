@@ -371,7 +371,11 @@ so what it showed was not what the camera page shows.
 The camera cannot be opened where the code is written, so:
 
 - **Copy frame** (next to Pause) copies the current frame's landmarks as JSON — pose, reconstruction,
-  hands, handedness, face. Numbers only, no picture.
+  hands, handedness, face. With the camera on (MediaPipe) it also carries `image`, the frame as a JPEG
+  480 px wide, and `mask`, the pose model's silhouette 160 px wide, both as data URLs and both taken
+  with the analysis that follows the click (or, when paused, one more analysis of the frozen frame), so
+  they can be a frame later than the landmarks when not paused. Added so that image fitting and other
+  2D models can be tried offline. In the demo and with RTMW3D it is numbers only.
 - Such a frame can be drawn by the page itself: with the demo showing, `__show(frame)` in the console
   draws it in place of the demo, and `__show()` goes back. Showing a neutral frame for a couple of
   seconds first lets the face learn its resting shape; a second argument stands in for the blendshapes
