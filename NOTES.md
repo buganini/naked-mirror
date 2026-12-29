@@ -950,3 +950,8 @@ carry either: it only keeps a point the model had a moment before. MoveNet was t
 figures; at a desk it sees a head. Not a threshold to tune: 0.12 is where it scores joints that are
 not there at all.
 
+### Both 2D choices kept, marked (NG)
+
+The user: keep the model just removed, marked (NG), and MoveNet likewise. RTMO-s is back in the list
+(the commit that removed it, undone) and both labels end in "(NG)"; the README says why for each.
+
