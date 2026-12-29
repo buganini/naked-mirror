@@ -124,7 +124,27 @@ function synthFace(t, shift, drop = 0, yaw = 0) {
 // the demo frame: x right, y down, z toward the camera.
 const LEN = { thigh: 232, shank: 196, hips: 96 };
 
-export function demoFrame(t) {
+// The motions the demo can play, in the order of their buttons
+export const DEMO_MOTIONS = [['rickroll', 'Rick Roll'], ['pistol', 'Pistol Squat'], ['bulgarian', 'Bulgarian Split Squat']];
+
+export function demoFrame(t, motion = 'rickroll') {
+  const frame = motion === 'pistol' ? pistolSquat(t) : motion === 'bulgarian' ? bulgarianSplitSquat(t) : rickRoll(t);
+  // The demo knows where every joint is in depth, so it also hands the rig the body in 3D, the way the
+  // pose model does (`world`: about the middle of the hips, x right, y down, z away from the camera).
+  // Without it the rig has to work out from each bone's length which way it leans, and a bone swinging
+  // through the picture's plane would flick over. The unit is whatever puts the figure DEMO_DISTANCE
+  // "metres" from the demo's lens; the rig only uses it together with the lens.
+  const unit = DEMO_DISTANCE / (W / 2 / Math.tan((DEMO_FOV * Math.PI) / 360));
+  // Depth is counted from the ground the figure stands on, not from its hips, so that a foot on the
+  // ground stays where it is while the hips move over it.
+  frame.stand ??= { side: 'left', depth: -frame.pose[27].z * W };
+  frame.world = frame.pose.map((p) => ({ x: (p.x - 0.5) * W * unit, y: (p.y - 0.5) * H * unit, z: (p.z ?? 0) * W * unit, visibility: p.visibility }));
+  return frame;
+}
+export const DEMO_FOV = 3; // degrees across: the demo's figure is drawn all but without perspective
+const DEMO_DISTANCE = 6;
+
+function rickRoll(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const hands = [];
   // landmark z is in image widths, negative toward the camera
@@ -138,6 +158,12 @@ export function demoFrame(t) {
 
   const lengths = CLIPS.map((clip) => clip.length / FPS);
   const total = lengths.reduce((a, b) => a + b, 0);
+  // The hands, as the video has them: fists through the first shot; flung open as the second begins,
+  // and closed again a little past its middle. (Read off the video by eye; the capture has no fingers.)
+  const ramp = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+  const within = ((t % total) + total) % total;
+  const open = ramp((within - lengths[0] + 0.08) / 0.16) * (1 - ramp((within - lengths[0] - 0.55) / 0.22));
+  const grip = 0.8 - 0.7 * open;
   // a shot's numbers at a time within it, between its frames
   const read = (clip, when) => {
     const f = Math.min(clip.length - 1, Math.max(0, when * FPS));
@@ -162,23 +188,22 @@ export function demoFrame(t) {
 
   // The hips over the feet, and the upper body on the hips
   const hips = { x: 640 + row[0], y: 454 + row[1], z: 0 };
+  // ...and no higher than the legs reach with both feet on the ground
+  for (const dir of [1, -1]) {
+    const [dx, dz] = [640 + dir * 62 - (hips.x + dir * LEN.hips / 2), 30];
+    hips.y = Math.max(hips.y, 884 + 8 - Math.sqrt((LEN.thigh + LEN.shank - 2) ** 2 - dx * dx - dz * dz));
+  }
   const place = {};
   POINTS.forEach((id, k) => {
     place[id] = { x: hips.x + row[2 + k * 3], y: hips.y + row[3 + k * 3], z: row[4 + k * 3] };
     set(id, place[id]);
   });
-  // A hand in front of the trunk is in front of it: the capture has almost no depth for a forearm seen
-  // at its full length, which left the wrists in the plane of the hips, inside the belly, and the rig
-  // pushing the fingers out of it any way it could. A wrist over the trunk is brought forward to clear
-  // the belly, and its elbow back by a third as much; the nearer the trunk's edge, the less.
-  const step = (lo, hi, v) => { const u = Math.max(0, Math.min(1, (v - lo) / (hi - lo))); return u * u * (3 - 2 * u); };
-  for (const [e, w] of [[13, 15], [14, 16]]) {
-    const over = (1 - step(95, 150, Math.abs(place[w].x - hips.x))) * step(-330, -260, place[w].y - hips.y) * (1 - step(20, 70, place[w].y - hips.y));
-    const short = Math.max(0, 95 - place[w].z) * over;
-    place[w] = { ...place[w], z: place[w].z + short };
-    place[e] = { ...place[e], z: place[e].z - short / 3 };
-    set(w, place[w]);
-    set(e, place[e]);
+  // Down the tree from the shoulders: each arm bone is given exactly its length, along the direction the
+  // capture has it (smoothing the capture in time had left the bones a little short here and there)
+  for (const [from, to, length] of [[11, 13, 165], [13, 15, 142], [12, 14, 165], [14, 16, 142]]) {
+    const d = norm({ x: place[to].x - place[from].x, y: place[to].y - place[from].y, z: place[to].z - place[from].z });
+    place[to] = { x: place[from].x + d.x * length, y: place[from].y + d.y * length, z: place[from].z + d.z * length };
+    set(to, place[to]);
   }
 
   // The head: the neck keeps its length and stands on the middle of the shoulders, and the head turns
@@ -218,17 +243,23 @@ export function demoFrame(t) {
     const A = { x: 640 + dir * 62, y: 884 - lift, z: -20 - 10 * free };
     // The knee: where the thigh and shank meet, pushed forward out of the straight line from hip to ankle
     const span = Math.hypot(A.x - Hp.x, A.y - Hp.y, A.z - Hp.z);
-    const reach = Math.min(span, LEN.thigh + LEN.shank - 1);
+    const reach = Math.min(span, LEN.thigh + LEN.shank - 0.02);
+    // a hip too far from its foot for the leg to reach: the foot comes off the ground rather than the leg stretching
+    if (span > reach) { A.x = Hp.x + ((A.x - Hp.x) * reach) / span; A.y = Hp.y + ((A.y - Hp.y) * reach) / span; A.z = Hp.z + ((A.z - Hp.z) * reach) / span; }
     const along = (LEN.thigh ** 2 - LEN.shank ** 2 + reach ** 2) / (2 * reach);
     const out = Math.sqrt(Math.max(0, LEN.thigh ** 2 - along ** 2));
     const axis = norm({ x: A.x - Hp.x, y: A.y - Hp.y, z: A.z - Hp.z });
-    const K = add(add(Hp, axis, along), { x: -dir * 0.25 * free, y: 0, z: 1 }, out);
+    // (square to the line from hip to ankle, so thigh and shank come out at exactly their lengths)
+    const ahead = norm({ x: -dir * 0.25 * free - axis.x * axis.z, y: -axis.y * axis.z, z: 1 - axis.z * axis.z });
+    const square = ahead.x * axis.x + ahead.y * axis.y + ahead.z * axis.z;
+    const forward = norm({ x: ahead.x - axis.x * square, y: ahead.y - axis.y * square, z: ahead.z - axis.z * square });
+    const K = add(add(Hp, axis, along), forward, out);
     set(hip, Hp);
     set(knee, K);
     set(ankle, A);
     const footDir = norm({ x: dir * 0.2, y: 0.25 * free, z: 1 });
-    set(heel, { x: A.x - dir * 2, y: A.y + 34 - 6 * free, z: A.z - 28 });
-    set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
+    set(heel, { x: A.x, y: A.y + 26 - 6 * free, z: A.z - 36 });
+    set(toe, add({ x: A.x, y: A.y + 39 + 4 * free, z: A.z }, footDir, 96));
   }
 
   // Hands, loosely open (a tight fist seen from its back, over the trunk, the rig draws with straight
@@ -254,7 +285,7 @@ export function demoFrame(t) {
     const rest = norm(off(REF));
     const bent = Math.min(1, Math.hypot(fold.x, fold.y, fold.z) / 0.5);
     const across = norm({ x: fold.x * bent + rest.x * (1 - bent) * 0.5, y: fold.y * bent + rest.y * (1 - bent) * 0.5, z: fold.z * bent + rest.z * (1 - bent) * 0.5 });
-    const hand = synthHand(Wr, fd, across, 46, 0.3, w === 16);
+    const hand = synthHand(Wr, fd, across, 46, grip, w === 16);
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 
@@ -262,5 +293,195 @@ export function demoFrame(t) {
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const { face, blend } = synthFace(t, head.x - 640, head.y - 95, facing);
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), handedness: ['Left', 'Right'], face: face.map(shrink), blend };
+}
+
+// A pistol squat: down on one leg until the thigh is folded on the calf, the other leg held out
+// straight in front, the arms reaching forward to balance and the trunk leaning over the standing foot;
+// then up again, and the same on the other leg. Written here, not captured. The figure stands turned
+// facing the camera (turned side-on the rig draws it badly), so the free leg and the arms come straight
+// at it: turn the view to see them from the side. It is laid out in the body's own terms (x to its left, y down,
+// z the way it faces) and turned into the picture at the end; the standing foot never moves.
+function pistolSquat(t) {
+  const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
+  const TURN = 0; // radians the figure is turned to the picture's right: none, the rig draws a body turned far side-on badly
+  const [cos, sin] = [Math.cos(TURN), Math.sin(TURN)];
+  // from the body's terms (about a point on the ground between the feet) to the picture's
+  const way = (v) => ({ x: v.x * cos + v.z * sin, y: v.y, z: -v.x * sin + v.z * cos });
+  const seen = (p) => { const q = way(p); return { x: 640 + q.x, y: 884 + q.y, z: q.z }; };
+  const set = (i, p) => { const q = seen(p); pose[i] = { x: q.x / W, y: q.y / H, z: -q.z / W, visibility: 1 }; };
+  const add = (p, v, s = 1) => ({ x: p.x + v.x * s, y: p.y + v.y * s, z: p.z + v.z * s });
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+  const ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+  const BODY = { thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
+  const REP = 6; // seconds: 0.6 shifting the weight, 2 down, 0.6 held, 1.8 up, 1 standing
+  const rep = Math.floor(t / REP);
+  const at = t - rep * REP;
+  const dir = rep % 2 ? -1 : 1; // +1: standing on the figure's left leg
+  const over = ease(at / 0.6) * (1 - ease((at - 5) / 1)); // weight over the standing foot
+  const deep = ease((at - 0.6) / 2) * (1 - ease((at - 3.2) / 1.8)); // 0 standing, 1 at the bottom
+
+  // the hips sink, and sit back behind the standing foot as they do
+  const hips = { x: dir * 40 * over, y: -427.8 + 282 * deep, z: -150 * deep };
+  const lean = 0.65 * deep; // the trunk's lean forward, radians
+  const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
+  const head = add(chest, { x: 0, y: -Math.cos(lean * 0.3), z: Math.sin(lean * 0.3) }, 126);
+  set(0, add(head, { x: 0, y: 20, z: 70 }));
+  set(7, add(head, { x: 42, y: 0, z: 0 }));
+  set(8, add(head, { x: -42, y: 0, z: 0 }));
+
+  const hands = [];
+  for (const side of [1, -1]) { // the figure's left, then its right
+    const [sh, el, wr, hip, knee, ankle, heel, toe] = side === 1 ? [11, 13, 15, 23, 25, 27, 29, 31] : [12, 14, 16, 24, 26, 28, 30, 32];
+    // Arms: hanging when standing, straight out in front at the bottom, the elbow never quite straight
+    const S = add(chest, { x: side * BODY.shoulders / 2, y: 0, z: 0 });
+    const lift = 1.35 * deep + 0.08;
+    const upper = norm({ x: side * 0.1 * (1 - 2 * deep), y: Math.cos(lift), z: Math.sin(lift) });
+    const fore = norm({ x: -side * 0.1, y: Math.cos(lift + 0.25), z: Math.sin(lift + 0.25) });
+    const E = add(S, upper, BODY.upperArm);
+    const Wr = add(E, fore, BODY.forearm);
+    set(sh, S);
+    set(el, E);
+    set(wr, Wr);
+    // an open hand, thumb up, palm toward the other one
+    const up = fore.y * 0.5 - fore.z * 0.866;
+    const across = norm({ x: -fore.x * up, y: 0.5 - fore.y * up, z: -0.866 - fore.z * up });
+    const wrist = seen(Wr);
+    hands.push(synthHand(wrist, way(fore), way(across), 46, 0.2, side === -1).map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - wrist.z) / W })));
+
+    const Hp = add(hips, { x: side * BODY.hips / 2, y: 0, z: 0 });
+    set(hip, Hp);
+    if (side === dir) {
+      // The standing leg: the foot stays where it is, flat, and the knee goes forward over it
+      const A = { x: side * 65, y: 0, z: 0 };
+      const span = Math.hypot(A.x - Hp.x, A.y - Hp.y, A.z - Hp.z);
+      const reach = Math.min(span, BODY.thigh + BODY.shank - 0.02);
+      const mid = (BODY.thigh ** 2 - BODY.shank ** 2 + reach ** 2) / (2 * reach);
+      const out = Math.sqrt(Math.max(0, BODY.thigh ** 2 - mid ** 2));
+      const axis = norm({ x: A.x - Hp.x, y: A.y - Hp.y, z: A.z - Hp.z });
+      const forward = norm({ x: -axis.x * axis.z, y: -axis.y * axis.z, z: 1 - axis.z * axis.z });
+      set(knee, add(add(Hp, axis, mid), forward, out));
+      set(ankle, A);
+      set(heel, { x: A.x, y: A.y + 26, z: A.z - 36 });
+      set(toe, { x: A.x + side * 6, y: A.y + 39, z: A.z + 96 });
+    } else {
+      // The free leg: swung up in front until it is level, the knee a little bent the way a knee bends
+      // (so that the rig is never left to guess which way the thigh faces); the foot comes off the
+      // ground at once and the toes point up at the end
+      const swing = 1.3 * deep + 0.12 * over; // with the trunk's lean, about 115° at the hip: what a straight leg allows
+      const bend = 0.12 * over;
+      const thigh = norm({ x: side * 0.04, y: Math.cos(swing + bend), z: Math.sin(swing + bend) });
+      const shank = norm({ x: side * 0.04, y: Math.cos(swing - bend), z: Math.sin(swing - bend) });
+      const K = add(Hp, thigh, BODY.thigh);
+      const A = add(K, shank, BODY.shank);
+      const sole = { x: 0, y: -Math.sin(swing - bend), z: Math.cos(swing - bend) }; // the way the toes point
+      set(knee, K);
+      set(ankle, A);
+      set(heel, add(add(A, shank, 26), sole, -36));
+      set(toe, add(add(A, shank, 39), sole, 96));
+    }
+  }
+
+  const ZOOM = 0.78;
+  const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
+  const top = seen(head);
+  const { face, blend } = synthFace(t, top.x - 640, top.y - 95, TURN);
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), handedness: ['Left', 'Right'], face: face.map(shrink), blend, stand: { side: dir === 1 ? 'left' : 'right', depth: 0 } };
+}
+
+// A Bulgarian split squat: the left foot a stride in front, flat on the ground; the right foot behind,
+// its instep resting on a bench at knee height (the bench is not drawn). The hips go straight down
+// until the front thigh is level and the rear knee is near the ground, then up. Written here, not
+// captured, down the body tree from the hips with every bone at its length; both feet stay where they
+// are throughout. Facing the camera, so the stride is toward it and away: turn the view to see it.
+function bulgarianSplitSquat(t) {
+  const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
+  const seen = (p) => ({ x: 640 + p.x, y: 884 + p.y, z: p.z });
+  const set = (i, p) => { const q = seen(p); pose[i] = { x: q.x / W, y: q.y / H, z: -q.z / W, visibility: 1 }; };
+  const add = (p, v, s = 1) => ({ x: p.x + v.x * s, y: p.y + v.y * s, z: p.z + v.z * s });
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z) || 1;
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+  const ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
+  const BODY = { thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
+  const REP = 4.4; // seconds: 1.8 down, 0.4 held, 1.6 up, 0.6 standing
+  const at = t % REP;
+  const deep = ease(at / 1.8) * (1 - ease((at - 2.2) / 1.6)); // 0 at the top, 1 at the bottom
+
+  const hips = { x: 0, y: -372 + 190 * deep, z: 0 };
+  const lean = 0.1 + 0.15 * deep; // the trunk's lean forward, radians
+  const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
+  const head = add(chest, { x: 0, y: -1, z: 0.05 }, 126);
+  set(0, add(head, { x: 0, y: 20, z: 70 }));
+  set(7, add(head, { x: 42, y: 0, z: 0 }));
+  set(8, add(head, { x: -42, y: 0, z: 0 }));
+
+  // a leg from its hip to its ankle, the knee out to the side of that line that `toward` points to
+  const leg = (Hp, A, toward) => {
+    const span = Math.hypot(A.x - Hp.x, A.y - Hp.y, A.z - Hp.z);
+    const reach = Math.min(span, BODY.thigh + BODY.shank - 0.02);
+    const mid = (BODY.thigh ** 2 - BODY.shank ** 2 + reach ** 2) / (2 * reach);
+    const out = Math.sqrt(Math.max(0, BODY.thigh ** 2 - mid ** 2));
+    const axis = norm({ x: A.x - Hp.x, y: A.y - Hp.y, z: A.z - Hp.z });
+    const along = toward.x * axis.x + toward.y * axis.y + toward.z * axis.z;
+    const side = norm({ x: toward.x - axis.x * along, y: toward.y - axis.y * along, z: toward.z - axis.z * along });
+    return add(add(Hp, axis, mid), side, out);
+  };
+  const hands = [];
+  for (const side of [1, -1]) { // the figure's left, then its right
+    const [sh, el, wr, hip, knee, ankle, heel, toe] = side === 1 ? [11, 13, 15, 23, 25, 27, 29, 31] : [12, 14, 16, 24, 26, 28, 30, 32];
+    // Arms hanging, a little bent, swinging forward a little on the way down
+    const S = add(chest, { x: side * BODY.shoulders / 2, y: 0, z: 0 });
+    const lift = 0.05 + 0.25 * deep;
+    const upper = norm({ x: side * 0.1, y: Math.cos(lift), z: Math.sin(lift) });
+    const fore = norm({ x: -side * 0.05, y: Math.cos(lift + 0.35), z: Math.sin(lift + 0.35) });
+    const E = add(S, upper, BODY.upperArm);
+    const Wr = add(E, fore, BODY.forearm);
+    set(sh, S);
+    set(el, E);
+    set(wr, Wr);
+    const up = fore.y * 0.5 - fore.z * 0.866;
+    const across = norm({ x: -fore.x * up, y: 0.5 - fore.y * up, z: -0.866 - fore.z * up });
+    const wrist = seen(Wr);
+    hands.push(synthHand(wrist, fore, across, 46, 0.3, side === -1).map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - wrist.z) / W })));
+
+    const Hp = add(hips, { x: side * BODY.hips / 2, y: 0, z: 0 });
+    set(hip, Hp);
+    if (side === 1) {
+      // The front leg: foot flat a stride ahead, the knee going forward over it
+      const A = { x: side * 55, y: 0, z: 190 };
+      set(knee, leg(Hp, A, { x: 0, y: -0.3, z: 1 }));
+      set(ankle, A);
+      set(heel, { x: A.x, y: A.y + 26, z: A.z - 36 });
+      set(toe, { x: A.x + side * 6, y: A.y + 39, z: A.z + 96 });
+    } else {
+      // The rear leg: the instep on the bench behind, toes pointing back, the knee dropping toward the ground
+      const A = { x: side * 55, y: -235, z: -300 };
+      const K = leg(Hp, A, { x: 0, y: 1, z: 0.3 });
+      const shank = norm({ x: A.x - K.x, y: A.y - K.y, z: A.z - K.z });
+      // The foot hangs from the shank the way an ankle lets it: built as a standing foot is (heel below
+      // and behind the ankle, toes in front of the shin), then pointed 45 degrees, which is about as
+      // far as an ankle goes. The shin's front is the side away from the thigh.
+      const up = { x: Hp.x - K.x, y: Hp.y - K.y, z: Hp.z - K.z };
+      const on = up.x * shank.x + up.y * shank.y + up.z * shank.z;
+      const shin = norm({ x: -(up.x - shank.x * on), y: -(up.y - shank.y * on), z: -(up.z - shank.z * on) });
+      const [c, sn] = [Math.cos(Math.PI / 4), Math.sin(Math.PI / 4)];
+      const sole = add({ x: shin.x * c, y: shin.y * c, z: shin.z * c }, shank, sn); // heel to toe
+      const below = add({ x: shank.x * c, y: shank.y * c, z: shank.z * c }, shin, -sn); // ankle to sole
+      set(knee, K);
+      set(ankle, A);
+      set(heel, add(add(A, below, 26), sole, -36));
+      set(toe, add(add(A, below, 39), sole, 96));
+    }
+  }
+
+  const ZOOM = 0.78;
+  const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
+  const top = seen(head);
+  const { face, blend } = synthFace(t, top.x - 640, top.y - 95);
   return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), handedness: ['Left', 'Right'], face: face.map(shrink), blend };
 }

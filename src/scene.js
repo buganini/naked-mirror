@@ -139,10 +139,12 @@ export function createRenderer(glCanvas) {
   const turn = new THREE.Matrix4();
   const step = new THREE.Matrix4();
   const centre = new THREE.Vector3();
+  const ankles = {}; // per side: the shank's segment and the ankle's place on it
 
   const ready = loadAnatomy().then(({ meta, parts }) => {
     rig = createRig(meta);
     parents = meta.segments.map((seg) => meta.segments.findIndex((other) => other.name === seg.parent));
+    for (const side of ['left', 'right']) ankles[side] = { segment: meta.segments.findIndex((seg) => seg.name === `${side} shank`), joint: meta.joints[side].ankle };
     bones = meta.segments.map((s) => {
       const b = new THREE.Bone();
       b.name = s.name;
@@ -274,10 +276,21 @@ export function createRenderer(glCanvas) {
       };
       // The view turns the whole body about its own middle; from the front it is the identity
       if (solved.centre) centre.fromArray(solved.centre);
+      // The rig hangs the body from its hips, which it keeps at one depth, so a foot on the ground
+      // slides when the hips move over it. A source that knows which foot is planted, and where
+      // (`stand`: the demo), has the whole body moved in depth to put that ankle there, and the view
+      // turned about a point that stays put rather than about the hips.
+      let sink = 0;
+      const planted = input.stand && resolve(ankles[input.stand.side]?.segment ?? -1);
+      if (planted) {
+        const a = ankles[input.stand.side].joint;
+        sink = input.stand.depth - (planted[2] * a[0] + planted[6] * a[1] + planted[10] * a[2] + planted[14]);
+        centre.set(w / 2, h / 2, 0);
+      }
       turn.makeTranslation(centre.x, centre.y, centre.z)
         .multiply(step.makeRotationX(view.pitch))
         .multiply(step.makeRotationY(view.yaw))
-        .multiply(step.makeTranslation(-centre.x, -centre.y, -centre.z));
+        .multiply(step.makeTranslation(-centre.x, -centre.y, sink - centre.z));
       bones.forEach((bone, i) => {
         const m = resolve(i);
         if (m) bone.matrixWorld.fromArray(m).premultiply(turn);

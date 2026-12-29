@@ -1015,5 +1015,42 @@ At 0.3, a loosely open hand, the rig draws the same natural hand in all four fra
 hands are that now. Why the rig cannot draw a tight fist seen from its back is not found; it is the
 made-up landmarks it is given (fingertips folded inside the palm), not something a camera frame has
 shown. The hand's direction is taken from the arm as placed, no longer averaged over time: largest
-finger step about the wrist 3.5 px per 10 ms.
+finger step about the wrist 3.5 px per 10 ms (5.4 once the hands were loosened).
+
+### Demo: three motions, and the rig given the body in 3D
+
+The demo now has a drop-down at the left of the controls: Rick Roll, Pistol Squat, Bulgarian Split
+Squat. The two squats are written by hand in `src/demo.js`, down the body tree from the hips, every
+bone at one length. What went wrong on the way, and what it took:
+
+- **A forward push of the wrists made the hands twice the size.** Wrists over the trunk had been
+  pushed 95 px toward the camera to keep them out of the belly. Measured with the rig in Node, the
+  left hand's scale went from 0.48 to 0.86: the rig took the near wrist for a big hand. The push is
+  gone.
+- **Turned 63 degrees side-on, the squat came out small and crooked.** Without a 3D body the rig
+  sizes the figure by its shoulders. The squats face the camera; turn the view to see them.
+- **A shank flicked over.** Without a 3D body the rig works out from a bone's length which way it
+  leans, and flips that answer only when the landmark's depth disagrees clearly. A shank swinging
+  through the picture's plane jumped by tens of degrees (Bulgarian: 41 degrees at 1.03 s). The demo
+  knows every joint's depth, so `demoFrame` now also returns `world`, as the pose model does, and the
+  rig goes straight to the landmarks. Largest turn of any leg segment between frames afterwards:
+  3 degrees (pistol), 1.5 (Bulgarian).
+- **The pistol squat's shank spun about its own length.** I had put the hips straight above the foot,
+  which laid the shank nearly flat along the foot, and the rig had nothing to face it by. The hips
+  now sit back 150 px at the bottom, as in a real one.
+- **The planted foot slid.** The rig hangs the body from the hips and keeps them at one depth. A
+  frame may now carry `stand: { side, depth }`; the scene moves the whole body in depth to put that
+  ankle there, and turns the view about a fixed point instead of the hips. Only the demo sets it.
+- **Foot and shank came apart at the ankle** by 9 to 20 mm: heel and toe were not placed in the
+  atlas foot's proportions (heel 57 mm behind and 41 below the ankle; toe 154 in front, 63 below).
+  Now they are: 2 to 10 mm. The rear foot of the split squat hangs from its shank pointed 45 degrees.
+- **Rick Roll's leg bones changed length** (shank 153 to 176): the knee was not placed square to the
+  hip-ankle line, and the hips could rise past the legs' reach. Both fixed; all bones constant.
+- **Fists.** Read off the video by eye: fists through the first shot (68.0 s), hands flung open at
+  the start of the second (60.8 s), closed again by 61.5 s. The demo's grip follows that.
+- The shoulders' turn in depth (±35 px) made the rig's body scale wander by 4%; the shoulder line is
+  now kept in the picture's plane.
+
+Checks kept in `.cache/frames/tools/`: `joints.mjs` (joint angles and bone lengths of the landmarks),
+`flip.mjs` (largest turn of a segment between frames), `gap.mjs` (gaps at joints), `ankle.mjs`.
 

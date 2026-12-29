@@ -224,3 +224,5 @@ select {
   z-index: 6;
 }
 .source:hover { color: #fff; background: rgba(40, 40, 46, 0.9); }
+
+/* which motion the demo plays: a column at the right, there while the demo is */

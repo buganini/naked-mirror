@@ -1,5 +1,5 @@
 import { createRenderer } from './scene.js';
-import { demoFrame, DEMO_SIZE } from './demo.js';
+import { demoFrame, DEMO_SIZE, DEMO_MOTIONS } from './demo.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType, menuWord } from './i18n.js';
 import { RTMW_MODELS, createRtmw } from './rtmw.js';
 
@@ -233,6 +233,7 @@ async function startCamera() {
     lastResult = {};
     mode = 'camera';
     intro.hidden = true;
+    $('motions').hidden = true;
     setStatus('');
     chooseTracker();
   } catch (err) {
@@ -248,6 +249,7 @@ function startDemo() {
   setStageSize(DEMO_SIZE.width, DEMO_SIZE.height);
   stage.classList.remove('mirror');
   mode = 'demo';
+  $('motions').hidden = false;
   intro.hidden = false; // the welcome card sits on top of the demo
   setStatus('');
 }
@@ -353,6 +355,14 @@ function detect(now) {
 
 let paused = false;
 let demoClock = 0; // seconds of demo animation played so far; stands still while paused
+// Which motion the demo plays: a drop-down at the left of the controls, there while the demo is
+let demoMotion = DEMO_MOTIONS[0][0];
+for (const [id, label] of DEMO_MOTIONS) $('optMotion').add(new Option(label, id));
+$('optMotion').addEventListener('change', () => {
+  demoMotion = $('optMotion').value;
+  demoClock = 0;
+  setPaused(false);
+});
 let lastFrameTime = null;
 const btnPause = $('btnPause');
 
@@ -396,9 +406,10 @@ $('btnCopy').addEventListener('click', async () => {
   const round = (list) => list?.map((p) => [p.x, p.y, p.z, p.visibility ?? 1].map((n) => Math.round((n ?? 0) * 1e4) / 1e4)) ?? null;
   // with the demo playing, the frame copied is the demo's own, at the moment of the copy
   const demoTime = mode === 'demo' && !shown ? demoClock : null;
-  const from = demoTime === null ? lastResult : demoFrame(demoTime);
+  const from = demoTime === null ? lastResult : demoFrame(demoTime, demoMotion);
   const frame = {
     demo: demoTime === null ? undefined : Math.round(demoTime * 1000) / 1000,
+    motion: demoTime === null ? undefined : demoMotion,
     size: [canvas.width, canvas.height],
     fov: options().fov,
     pose: round(from.pose),
@@ -475,7 +486,7 @@ function frame(now) {
     }
     attempt(() => draw(lastResult, now));
   } else if (mode === 'demo') {
-    attempt(() => draw(shown ?? demoFrame(demoClock), now));
+    attempt(() => draw(shown ?? demoFrame(demoClock, demoMotion), now));
   }
   requestAnimationFrame(frame);
 }
