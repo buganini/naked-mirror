@@ -29,7 +29,7 @@ export const RTMW_MODELS = [
   ['rtmw3d-l-fp32.onnx', 'RTMW3D-L (230 MB)'],
   // A 2D model: 17 points on the body and no depth at all. The depth is worked out from bone lengths
   // (see `byRules` below), which takes any model that gives the 17 COCO points.
-  ['movenet-thunder#rules', 'MoveNet Thunder + bone-length depth (13 MB)'],
+  ['movenet-thunder#rules', 'MoveNet Thunder + Lucas–Kanade + bone-length depth (13 MB)'],
 ];
 
 const [IN_W, IN_H] = [288, 384];
