@@ -157,6 +157,10 @@ own 3D by construction. So the reconstruction is used for depth only.
   twist segments (a third and two thirds), and each soft vertex's share of ulna and radius goes to the
   two levels that bracket how far down the forearm it lies. On a captured frame the mid-forearm section
   went from 14.5 × 11.9 back to 18.0 × 15.3 (rest: 20.0 × 14.8).
+  The roll is an angle, and wrapped round at half a turn — exactly where a fully pronated forearm sits
+  (−2.9 and −3.0 rad on two captured frames). A little further and it read +3.0, and the flesh spread
+  along the forearm flipped to twisting the other way round. The wrap is now at 0.9 rad of supination
+  past the atlas's pose, where no forearm goes, so the angle runs on smoothly to about −4.
 - **Wrist:** where the hand model has it. The pose model's wrist was 87 px away on one captured frame,
   and the hand had been moved onto it.
 - **Hand depth:** a hand that looks bigger than the body's scale makes it is nearer by that much. This

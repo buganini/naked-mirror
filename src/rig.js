@@ -681,7 +681,14 @@ export function createRig(meta) {
               const turned = flatten(sub(index, pinky));
               let radius = ulna;
               if (len(resting) > 1e-6 && len(turned) > 1e-6) {
-                const roll = Math.atan2(dot(cross(resting, turned), axis), dot(resting, turned));
+                let roll = Math.atan2(dot(cross(resting, turned), axis), dot(resting, turned));
+                // A forearm turns one way only: from palm-forward (the atlas) over to palm-back, about half
+                // a turn, and hardly at all the other way. Measured as an angle that is where it wraps
+                // round, so a fully turned forearm would jump between +π and −π and the flesh spread
+                // along it would flip to twisting the other way round. The wrap is moved to where no
+                // forearm goes.
+                const way = L ? 1 : -1; // the sign turning the palm over has on this side
+                if (roll * way < -0.9) roll += way * 2 * Math.PI;
                 // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
                 const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
                 const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
