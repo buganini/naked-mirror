@@ -613,6 +613,28 @@ the person's. No true depth for those. Known to be wrong by construction: the sh
 none), an elbow's direction (always forward, nothing in the picture says), and the scale when the
 shoulders are hidden or turned and the ears are too. Not tried with the camera.
 
+### Moved to a 2D model: MoveNet Thunder
+
+The choice above borrowed a 3D model's x and y, which is not what was asked for: a 2D model with the
+depth by rule, in the browser only, and on the published page. So the RTMW3D-L 2D choice is gone and
+**MoveNet Thunder + bone-length depth** takes its place (`moveNet` in `src/rtmw.js`): TensorFlow.js
+4.22.0 from jsDelivr, the model from tfhub.dev, WebGL, nothing through the local server. `byRules` is
+unchanged and takes any model that gives the 17 COCO points; a tracker now says what crop it wants
+(MoveNet 256×256, RTMW3D 288×384). MoveNet has no hands, so there are no fingers, and the hand's size
+cannot pick the wrist's answer: the nearer one is always taken.
+
+Shown the 288×384 crop set in a square, MoveNet scored the elbows of `s2` and `s4` 0.07–0.28 (the whole
+landscape picture came to 192 pixels across); the square crop of its own was the fix for the size, not
+for the elbows.
+
+- Demo figure, eight moments: 24 ms a frame (M2, WebGL). Shoulders, elbows, wrists: median 14 px of
+  depth, worst 108 (one wrist not found at one moment, one elbow 31 px forward at another); legs 16, 58.
+- `s1`–`s6` (close to the camera, elbows at or below the picture's edge): the right elbow scores
+  0.08–0.19 on `s2`, `s3`, `s4`, `s6` and 0.84, 0.31 on `s1`, `s5`. Below 0.35 of the best point it is
+  not found, and then the arm is not solved: on `s2`, `s3`, `s4` the raised arm gets no depth. This is
+  the 2D model not finding the joint, the same frames RTMW3D-L and RTMO-s found it on.
+- Not looked at drawn over the pictures, and not tried with the camera.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with

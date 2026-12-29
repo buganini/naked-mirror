@@ -25,9 +25,9 @@ export const RTMW_MODELS = [
   // L in 32-bit only. X is half as fast again for the same published accuracy. The 16-bit files give a few points in a hundred a depth 5–80 cm off on a GPU, for a
   // fifth less time; the 8-bit ones run on the CPU whatever is asked for, at a frame a second.
   ['rtmw3d-l-fp32.onnx', 'RTMW3D-L (230 MB)'],
-  // The same model for where things are in the picture, with its depth thrown away and worked out
-  // from bone lengths instead (see `byRules` below)
-  ['rtmw3d-l-fp32.onnx#rules', 'RTMW3D-L 2D + bone-length depth (230 MB)'],
+  // A 2D model: 17 points on the body and no depth at all. The depth is worked out from bone lengths
+  // (see `byRules` below), which takes any model that gives the 17 COCO points.
+  ['movenet-thunder#rules', 'MoveNet Thunder + bone-length depth (13 MB)'],
 ];
 
 const [IN_W, IN_H] = [288, 384];
@@ -114,6 +114,39 @@ async function inBrowser(file) {
   return { run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
 }
 
+// MoveNet (Google, Apache-2.0): a 2D model, 17 body points in COCO's order, which is RTMW's first 17. It
+// runs in the page with TensorFlow.js. It is shown a square crop (256 pixels for Thunder, 192 for
+// Lightning) and answers as RTMW3D does, with every point it does not have scored nought.
+const TFJS = `https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@${params.get('tfjs') ?? '4.22.0'}/+esm`;
+async function moveNet(file) {
+  const tf = await import(TFJS);
+  await tf.ready();
+  const kind = file.replace('movenet-', '');
+  const side = kind === 'thunder' ? 256 : 192;
+  const model = await tf.loadGraphModel(`https://tfhub.dev/google/tfjs-model/movenet/singlepose/${kind}/4`, { fromTFHub: true });
+  const run = async (pixels) => {
+    const answer = tf.tidy(() => {
+      const picture = tf.tensor3d(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.length), [side, side, 4], 'int32');
+      return model.predict(picture.slice([0, 0, 0], [side, side, 3]).expandDims(0));
+    });
+    const found = await answer.data(); // 17 × (y, x, score), as shares of the square
+    answer.dispose();
+    const k = new Float32Array(399);
+    const scores = new Float32Array(133);
+    const put = (to, from) => {
+      k[to * 3] = found[from * 3 + 1] * side;
+      k[to * 3 + 1] = found[from * 3] * side;
+      scores[to] = found[from * 3 + 2];
+    };
+    for (let i = 0; i < 17; i++) put(i, i);
+    // the corners of the eyes, which the pose landmarks have and this model does not, are the eyes
+    for (const [to, from] of [[FACE + 42, 1], [FACE + 45, 1], [FACE + 39, 2], [FACE + 36, 2]]) put(to, from);
+    return { k, scores };
+  };
+  await run(new Uint8ClampedArray(side * side * 4)); // compiles the shaders, which takes seconds
+  return { size: [side, side], run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
+}
+
 // Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
 const BONE = { upperArm: 0.284, forearm: 0.248, thigh: 0.404, shank: 0.357, shoulders: 0.303, ears: 0.152, trunk: 0.511, palmWide: 0.08, palmLong: 0.095 };
 const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the rig takes it
@@ -121,7 +154,8 @@ const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the r
 export async function createRtmw(choice) {
   const [file, depthBy] = choice.split('#');
   const rules = depthBy === 'rules';
-  const model = (await onServer(file)) ?? (await inBrowser(file));
+  const model = file.startsWith('movenet-') ? await moveNet(file) : ((await onServer(file)) ?? (await inBrowser(file)));
+  const [IN_W, IN_H] = model.size ?? [288, 384]; // the crop the model is shown; these stand for the file's own from here on
 
   const crop = document.createElement('canvas');
   crop.width = IN_W;

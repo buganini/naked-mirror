@@ -15,9 +15,9 @@ The welcome card's **with** list chooses what finds the body and hands:
 - **MediaPipe** (the default) — its holistic model: one bundle (14 MB) that finds the body, then looks for the hands and the face where the body has them, so all three belong to the same person. It follows one person.
 - **RTMW3D-L** (experimental, **local build only**: greyed out on the published page) — one network for body, feet and hands with a depth for each point. With `make run` it is run by the page's own server, in native ONNX Runtime (CoreML on a Mac, CUDA or the CPU on Linux); served any other way it runs in the browser with ONNX Runtime Web on WebGPU (or the CPU without it), with the runtime from jsDelivr. The model is 230 MB, from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)), kept in `.cache/rtmw/`. Its training data includes sets limited to non-commercial use.
 
-- **RTMW3D-L 2D + bone-length depth** (experimental, local build only) — the same model for where the joints are in the picture, with its depth set aside: the body is taken as square to the camera, each arm joint stays on its line of sight with its bones at their lengths, and the hand's size picks between the two answers that leaves.
+- **MoveNet Thunder + bone-length depth** (experimental) — a 2D model (17 body points, 13 MB, run in the page with TensorFlow.js) that gives no depth at all; the depth is worked out by rule: the body is taken as square to the camera, each arm joint stays on its line of sight with its bones at their lengths, and of the two answers that leaves the one reaching at the camera is taken. No hands or fingers. Entirely in the browser, so the published page has it too.
 
-With RTMW3D the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
+With RTMW3D or MoveNet the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
 
 ## Features
 
@@ -110,7 +110,7 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 
 - `Makefile` — `make run`: Python environment, models and the server in one step
 - `tools/serve.py` — the local server: nothing cached, and RTMW3D inference when ONNX Runtime is installed
-- `src/rtmw.js` — RTMW3D as the tracker, on the local server or in the browser
+- `src/rtmw.js` — RTMW3D as the tracker (on the local server or in the browser), MoveNet as the tracker, and the depth by bone lengths
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model
 - `src/rig.js` — pose, hand and face landmarks → one 3D transform per rig segment (limb depth and twist, spine, shoulder girdle, fingers, toes, head, trunk collision, girth fitting, smoothing)

@@ -134,12 +134,14 @@ function ensureDetector(region) {
 
 const trackerSelect = $('optTracker');
 trackerSelect.add(new Option('MediaPipe (14 MB)', 'mediapipe'));
-// The published page offers MediaPipe alone: the RTMW3D models are an experiment, large, and too slow
-// without WebGPU. They are still listed there, greyed out, so it is plain that a checkout has them.
+// The published page leaves RTMW3D out: an experiment, large, and too slow without WebGPU. It is still
+// listed there, greyed out, so it is plain that a checkout has it.
 const published = /^[0-9a-f]{7,}$/.test($('build').dataset.version);
 for (const [file, label] of RTMW_MODELS) {
-  const option = new Option(published ? `${label} · local build only` : label, file);
-  option.disabled = published;
+  // MoveNet runs in the page and is small, so the published page has it too
+  const local = published && !file.startsWith('movenet-');
+  const option = new Option(local ? `${label} · local build only` : label, file);
+  option.disabled = local;
   trackerSelect.add(option);
 }
 const savedTracker = localStorage.getItem('tracker');
