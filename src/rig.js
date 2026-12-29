@@ -425,6 +425,12 @@ export function createRig(meta) {
       const build = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / atlasShoulderWidth; // metres per atlas millimetre
       state.build = state.build == null ? build : state.build + (build - state.build) * 0.03;
       state.scale = metre * state.build;
+      // That is the scale in the hips' plane. With the hips out of the picture the trunk is not hung from
+      // them but drawn at the shoulders (see the trunk, below), and the shoulders of someone leaning in to
+      // the camera are well in front of their hips, where everything looks bigger. The body is then the
+      // size it looks there: measured at the hips it came out a fifth too small against its own arms,
+      // hands and head, which were stretched and pushed toward the camera to make up for it.
+      if (!hipsSeen && lensLength < 1e8) state.scale *= lensLength / (lensLength - clamp((SL0[2] + SR0[2]) / 2, -lensLength, lensLength * 0.6));
     } else state.scale = state.scale === null ? measured : Math.max(measured, state.scale * 0.998);
     // The face gives a second reading of the same scale that does not depend on how the shoulders are
     // turned (its height survives a turn of the head, its width a nod). Head and body belong to one
@@ -696,7 +702,52 @@ export function createRig(meta) {
         }
         // The elbow bends forward, so the forearm shows which way the front of the upper arm faces
         const upperRef = hasWrist ? across(sub(W0, E0), sub(E0, S), chestForward) : chestForward;
-        const E = limb(`${side} upper arm`, j.shoulder, j.elbow, atlasForward, S, E0, upperRef, k, outOfTrunk);
+        // How big the hand looks says how far away it is: a hand is a known size, and through a lens
+        // something twice as near looks twice as big. That settles whether the forearm points toward
+        // the camera or away far better than the landmarks' own depth does.
+        let handDepth = null;
+        if (hasWrist && handOf[side]?.hand && lensLength < 3 * w) {
+          const seenHand = handOf[side].hand;
+          const flat = (i) => [seenHand[i].x * w, seenHand[i].y * h, 0];
+          const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(sub(j.indexKnuckle, j.pinkyKnuckle)));
+          if (looks > 0) handDepth = smooth(`${side}hd`, [0, 0, clamp(lensLength * (1 - k / looks), -lensLength * 0.5, lensLength * 0.8)])[2];
+        }
+        // On the reconstruction that is the better word on the wrist's depth too: the pose model's own
+        // is a guess, while a hand that looks half as big again as the body's scale makes it is that
+        // much nearer. (People's hands differ, so the two are averaged, the hand counting double.)
+        // But an arm is only so long. The wrist goes no nearer than the shoulder lets it reach, and when
+        // it has come so far forward that the forearm would have to stretch to get there from where the
+        // pose model has the elbow, the elbow comes forward too: to the depth, along its own line of
+        // sight, that leaves the upper arm and the forearm nearest their own lengths.
+        let wristWanted = null;
+        let E1 = E0;
+        if (hasWrist && body && handDepth != null) {
+          const upperLength = len(sub(j.elbow, j.shoulder)) * k;
+          const foreLength = len(sub(j.wrist, j.elbow)) * k;
+          const wanted = (W0[2] + 2 * handDepth) / 3;
+          wristWanted = W0[2];
+          for (let n = 0; n <= 40; n++) {
+            const z = wanted + ((W0[2] - wanted) * n) / 40;
+            if (len(sub(atDepth(W0, z), S)) <= (upperLength + foreLength) * 1.1) {
+              wristWanted = z;
+              break;
+            }
+          }
+          handDepth = Math.min(handDepth, Math.max(wristWanted, W0[2]));
+          const wrist = atDepth(W0, wristWanted);
+          const apart = len(sub(wrist, E0)) / foreLength;
+          if (apart > 1.1 || apart < 0.7) {
+            const lo = Math.min(S[2], wristWanted) - upperLength;
+            const hi = Math.max(S[2], wristWanted) + upperLength;
+            let best = Infinity;
+            for (let n = 0; n <= 120; n++) {
+              const at = atDepth(E0, lo + ((hi - lo) * n) / 120);
+              const miss = (len(sub(at, S)) - upperLength) ** 2 + (len(sub(wrist, at)) - foreLength) ** 2 + 0.02 * (at[2] - E0[2]) ** 2;
+              if (miss < best) [best, E1] = [miss, at];
+            }
+          }
+        }
+        const E = limb(`${side} upper arm`, j.shoulder, j.elbow, atlasForward, S, E1, upperRef, k, outOfTrunk);
         if (hasWrist) {
           const hand = handOf[side]?.hand;
           // Knuckle points: from the hand model when it has this hand, else the pose model's rougher ones
@@ -704,11 +755,12 @@ export function createRig(meta) {
           // the depth of the wrist — first where the pose model has it, then, once the forearm is solved,
           // where the wrist really ended up — so the hand is always drawn the size and place it is seen.
           let wristDepth = W0[2];
+          let tilt = 1; // how much of the hand model's depth is believed (see below)
           const handPixel = new Map();
           const H = (i) => {
             if (!handPixel.has(i)) handPixel.set(i, smooth(`${side}h${i}`, [hand[i].x * w, (1 - hand[i].y) * h, -(hand[i].z ?? 0) * w]));
             const p = handPixel.get(i);
-            return lens(p, handZ(wristDepth, p[2]));
+            return lens(p, handZ(wristDepth, p[2] * tilt));
           };
           // the same for one of the pose model's own points
           const beside = (p) => atDepth(p, wristDepth + (p[2] - W0[2]));
@@ -728,19 +780,8 @@ export function createRig(meta) {
             // so as the palm turns over the wrist swings round the head of the ulna. The ulna is therefore
             // aimed slightly aside, such that the end of the rolled radius lands on the wrist landmark:
             // aim, roll, see where the wrist came out, correct the aim, and roll again.
-            // How big the hand looks says how far away it is: a hand is a known size, and through a lens
-            // something twice as near looks twice as big. That settles whether the forearm points toward
-            // the camera or away far better than the landmarks' own depth does.
-            let handDepth = null;
-            if (hand && lensLength < 3 * w) {
-              const flat = (i) => [hand[i].x * w, hand[i].y * h, 0];
-              const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(atlasKnuckles));
-              if (looks > 0) handDepth = smooth(`${side}hd`, [0, 0, clamp(lensLength * (1 - k / looks), -lensLength * 0.5, lensLength * 0.8)])[2];
-            }
-            // On the reconstruction that is the better word on the wrist's depth too: the pose model's own
-            // is a guess, while a hand that looks half as big again as the body's scale makes it is that
-            // much nearer. (People's hands differ, so the two are averaged, the hand counting double.)
-            let aim = body && handDepth != null ? atDepth(wristTarget, (wristTarget[2] + 2 * handDepth) / 3) : wristTarget;
+            // (how far away the hand's size puts the wrist was settled above, with the elbow)
+            let aim = wristWanted != null ? atDepth(wristTarget, wristWanted) : wristTarget;
             let Wr = null;
             for (let pass = 0; pass < 3; pass++) {
               const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk, false, handDepth);
@@ -775,14 +816,38 @@ export function createRig(meta) {
               aim = add(aim, sub(goal, at));
             }
             wristDepth = Wr[2];
+            // The hand model's depths are its weakest reading: near the picture's edge they can have a palm
+            // that is seen nearly flat-on leaning steeply toward the camera, which makes it far longer in
+            // space than it looks. A hand cannot be much bigger than its longer side looks (that side is
+            // then the one seen least foreshortened), so only as much of the lean is kept as leaves it
+            // within two fifths of that.
+            if (hand) {
+              const size = () => Math.max(len(sub(H(9), H(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(H(5), H(17))) / len(atlasKnuckles));
+              tilt = 0;
+              const most = size() * 1.4;
+              tilt = 1;
+              if (size() > most) {
+                let [none, all] = [0, 1];
+                for (let n = 0; n < 12; n++) {
+                  tilt = (none + all) / 2;
+                  if (size() > most) all = tilt;
+                  else none = tilt;
+                }
+                tilt = none;
+              }
+            }
             index = hand ? H(5) : beside(U(idx('index')));
             pinky = hand ? H(17) : beside(U(idx('pinky')));
             middle = hand ? H(9) : mid(index, pinky);
             const shift = sub(Wr, hand ? H(0) : beside(W0));
             // The hand: from the wrist to the middle knuckle, sized by how big the palm looks
             const palm = sub(outOfTrunk(add(middle, shift), 30), Wr);
-            const palmScale = clamp(Math.max(len(palm) / len(sub(j.middleKnuckle, j.wrist)), len(sub(index, pinky)) / len(atlasKnuckles)), 0.7 * k, 3 * k);
-            const handMatrix = segmentMatrix(frame(sub(j.middleKnuckle, j.wrist), atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), Wr, palmScale, palmScale);
+            // (as long as it looks and as wide as it looks, within reason: one size for both, taken from
+            // whichever looked bigger, drew the palm past its own knuckles whenever the two disagreed)
+            const palmLong = hand ? len(palm) / len(sub(j.middleKnuckle, j.wrist)) : Math.max(len(palm) / len(sub(j.middleKnuckle, j.wrist)), len(sub(index, pinky)) / len(atlasKnuckles));
+            const palmScale = clamp(palmLong, 0.7 * k, 3 * k);
+            const palmWide = hand ? clamp(len(sub(index, pinky)) / len(atlasKnuckles), palmScale * 0.8, palmScale * 1.25) : palmScale;
+            const handMatrix = segmentMatrix(frame(sub(j.middleKnuckle, j.wrist), atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), Wr, palmScale, palmWide);
             put(`${side} hand`, handMatrix);
             if (hand) {
               // Fingers: each bone starts where the one before it ended and points along its landmarks
@@ -1059,7 +1124,28 @@ export function createRig(meta) {
         const m = get(`${side} hand`);
         if (!m) continue;
         const over = Math.hypot(m[0], m[1], m[2]) / (1.2 * k);
-        if (over > 1) slideHand(side, 1 / over);
+        if (!(over > 1)) continue;
+        // ...but no nearer than its arm can follow: the forearm is not stretched past a quarter over its
+        // length to get there (or past what it already is). Beyond that the hand is left the size it is.
+        let s = 1 / over;
+        const fore = get(`${side} forearm`);
+        if (fore && !out.hidden?.has(`${side} forearm`)) {
+          const elbow = apply(fore, J[side].elbow);
+          const wrist = apply(m, J[side].wrist);
+          const eye = [w / 2, h / 2, lensLength];
+          const far = (by) => len(sub(add(eye, mul(sub(wrist, eye), by)), elbow));
+          const most = Math.max(far(1), len(sub(J[side].wrist, J[side].elbow)) * k * 1.25);
+          if (far(s) > most) {
+            let [ok, tooFar] = [1, s];
+            for (let n = 0; n < 12; n++) {
+              const by = (ok + tooFar) / 2;
+              if (far(by) > most) tooFar = by;
+              else ok = by;
+            }
+            s = ok;
+          }
+        }
+        if (s < 1) slideHand(side, s);
       }
     }
     const skull = get('head');

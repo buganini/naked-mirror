@@ -249,6 +249,32 @@ resized as the face has. The badge says `pose held` while that goes on, and Copy
   A part is left out when any segment it hangs on has nowhere to be, or its tendons would be drawn out
   to wherever that segment last was.
 
+### An arm is only so long
+
+Two frames with the arm held out to the side, close to the camera and the hips out of the picture, drew
+the forearm at 2.2 and 3.2 times its length, and in the second the hand flew apart (fingertips 240-280 px
+from their landmarks). Four things, in the order they mattered:
+
+- **The body's scale was measured at the hips while the body was drawn at the shoulders.** `metre` is
+  pixels to the metre in the hips' plane. With the hips out of frame the trunk is drawn at the shoulders'
+  depth, and someone leaning in has their shoulders well in front of their hips, so the scale came out
+  about a fifth small (0.98 where the shoulders, upper arm and forearm all read 1.17-1.19). Hands, head and
+  arms then all looked too big for the body, and the passes that turn "looks too big" into "is nearer"
+  pushed them at the camera. With the hips unseen the scale is now taken at the shoulders' depth.
+- **The wrist's depth ignored the arm.** How big the hand looks still says how near the wrist is, but the
+  wrist goes no nearer than 1.1 arm lengths from the shoulder, and when that leaves the forearm more than
+  a tenth long the elbow comes forward along its own line of sight to where both bones are nearest their
+  lengths. The last pass, which slides an oversized hand nearer, stops where the forearm would pass 1.25
+  times its length and leaves the hand the size it is.
+- **One size for the palm's length and width** (whichever looked bigger) drew the palm past its knuckles
+  when the two disagreed. They are separate now, as on the free-hand path.
+- **The hand model's depths near the edge of the picture** had a palm seen flat-on leaning steeply at the
+  camera. The lean is kept only as far as leaves the hand within 1.4 times the size its longer side looks.
+
+After: forearm 1.15 and 1.25 times its length, fingertips within 50 px on the second frame. The other
+saved arm frames keep their fingertips as near or nearer; `arm`, pointing at the camera, now has its
+forearm at the 0.8 floor.
+
 ## Checking against real frames
 
 The camera cannot be opened where the code is written, so:
