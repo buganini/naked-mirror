@@ -222,7 +222,7 @@ export function demoFrame(t) {
   // from the arm itself, so it is always a hand the wrist can hold. With the arm nearly straight there
   // is no fold to go by, and the thumb goes up and toward the camera instead; the two are mixed by how
   // bent the elbow is. Directions are read over a tenth of a second, since the fingers show every
-  // tremor of the forearm four times over.
+  // tremor of the forearm four times over. The left hand is the mirrored one.
   const REF = { x: 0, y: 0.5, z: -0.866 }; // little-finger side for a straight arm: down and away
   for (const [sh, e, w] of [[11, 13, 15], [12, 14, 16]]) {
     const Wr = place[w];
@@ -246,7 +246,7 @@ export function demoFrame(t) {
     const rest = norm(off(REF));
     const bent = Math.min(1, Math.hypot(fold.x, fold.y, fold.z) / 0.5);
     const across = norm({ x: fold.x * bent + rest.x * (1 - bent) * 0.5, y: fold.y * bent + rest.y * (1 - bent) * 0.5, z: fold.z * bent + rest.z * (1 - bent) * 0.5 });
-    const hand = synthHand(Wr, fd, across, 46, 1, w === 16);
+    const hand = synthHand(Wr, fd, across, 46, 1, w === 15);
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 
@@ -254,5 +254,5 @@ export function demoFrame(t) {
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const { face, blend } = synthFace(t, head.x - 640, head.y - 95, facing);
-  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), handedness: ['Left', 'Right'], face: face.map(shrink), blend };
 }

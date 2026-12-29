@@ -394,17 +394,21 @@ $('btnCopy').addEventListener('click', async () => {
     shotWanted = false;
   }
   const round = (list) => list?.map((p) => [p.x, p.y, p.z, p.visibility ?? 1].map((n) => Math.round((n ?? 0) * 1e4) / 1e4)) ?? null;
+  // with the demo playing, the frame copied is the demo's own, at the moment of the copy
+  const demoTime = mode === 'demo' && !shown ? demoClock : null;
+  const from = demoTime === null ? lastResult : demoFrame(demoTime);
   const frame = {
+    demo: demoTime === null ? undefined : Math.round(demoTime * 1000) / 1000,
     size: [canvas.width, canvas.height],
     fov: options().fov,
-    pose: round(lastResult.pose),
-    world: round(lastResult.world),
-    hands: lastResult.hands?.map(round) ?? null,
-    handedness: lastResult.handedness ?? null,
-    face: round(lastResult.face),
+    pose: round(from.pose),
+    world: round(from.world),
+    hands: from.hands?.map(round) ?? null,
+    handedness: from.handedness ?? null,
+    face: round(from.face),
     // the face model's expression scores, and what the rig made of the eyes (lids shut 0–1, brow and cheek
     // movement toward the eye in millimetres)
-    blend: lastResult.blend ? Object.fromEntries(Object.entries(lastResult.blend).map(([name, score]) => [name, Math.round(score * 100) / 100])) : undefined,
+    blend: from.blend ? Object.fromEntries(Object.entries(from.blend).map(([name, score]) => [name, Math.round(score * 100) / 100])) : undefined,
     eyes: renderer.eyes?.(),
     // true when the pose above was thrown out and the last good one drawn instead
     held: renderer.held() || undefined,
@@ -413,10 +417,10 @@ $('btnCopy').addEventListener('click', async () => {
     build: /^[0-9a-f]{7,}$/.test($('build').dataset.version) ? $('build').dataset.version : 'local',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     // the part of the picture RTMW3D was shown for this frame: x, y, width, height
-    rtmwBox: lastResult.rtmw?.box?.map(Math.round),
+    rtmwBox: from.rtmw?.box?.map(Math.round),
     // with depth by bone lengths: the body's distance, each hand's by its size, and which answers were taken
-    rtmwRules: lastResult.rtmw?.rules,
-    rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
+    rtmwRules: from.rtmw?.rules,
+    rtmw: from.rtmw ? from.rtmw.points.map((p, i) => [...p, from.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
     image: shot?.image,
     mask: shot?.mask,
   };

@@ -989,3 +989,20 @@ averaged over 0.1 s, and the right hand is the left one mirrored. Largest finger
 5.5 px per 10 ms, all of it while the arm is thrown out. Looked at as eight stills: fists on the ends
 of the forearms; one still (0.4 s) has the left fist's fingers in a muddle against the belly.
 
+"The fingers are still wrong; perhaps it is wrong from the elbow." It was. In the captured data the
+upper arm was 115 to 183 long and the forearm 44 to 155: the elbow and wrist are right in the picture
+(seen drawn over the frames) but the model's depths are far too flat, so a forearm pointing at the
+camera was a third of its length and the rig bent the elbow and hand to make up for it.
+`capbuild2.mjs` now gives the arm bones of fixed length (165 and 142): each bone's depth is what its
+length leaves over its length in the picture, toward or away from the camera as a slow reading of the
+model's depth says (fading through zero where that is unsure). Bones now 130–166 and 100–143, short
+only while a bone swings through the picture plane.
+
+Two more things found on the way. The demo gave no handedness, so the rig had to guess which hand was
+which: it now says Left, Right. And the mirrored hand was the wrong one: with the left mirrored instead
+of the right, the stills show closed fists where there were splayed fingers. One still (0.4 s, the left
+fist against the belly) is still a muddle.
+
+Copy frame with the demo playing copied nothing (pose, hands and face all null): it read the camera's
+last result. It now copies the demo's own frame at that moment, with its time as `demo`.
+
