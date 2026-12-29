@@ -909,3 +909,19 @@ nobody at all, which is what the user described, nothing was carried. Now every 
 the ankles is kept, and a nobody frame with four or more carried points is still somebody, for the same
 twelve frames. Not run on anything but the syntax check; not tried with the camera.
 
+### Captured again: upper body only, feet planted
+
+The user on the first capture: the rhythm is right, the landmarks are rubbish, and the figure has to
+stay steady on the ground. Drawn over the frames, the reason was plain: both shots end at the knee, so
+every leg landmark was the model's guess below the picture, and the hips-centred figure floated on them.
+Second capture: the two shots only, cropped to a 720 square of the 1280-wide frame around the singer
+(68.00–69.04 and 60.76–61.92, 57 frames, a pose on all 57), and every frame looked at with the skeleton
+drawn over it: shoulders, elbows, wrists and hips sit on the singer throughout; nothing needed moving by
+hand. `demo-motion.js` now holds only the nose, ears, shoulders, elbows and wrists about the hips, plus
+how far the hips are off their place (walk across the picture taken out, held to ±45 px across and ±18
+down). The legs are made in `demo.js` as before the capture: ankles fixed, the knee where thigh and
+shank meet, the free leg's heel lifting with the hips' sway. Checked: the lower ankle is at the same
+height (804 of 960) at every 10 ms of the loop, the largest step of any joint is 9 px per 10 ms, and 24
+frames of the page's playback show a whole figure standing in one place. Files: `capbuild2.mjs` and
+`capture2.json` in `.cache/frames/tools/`.
+

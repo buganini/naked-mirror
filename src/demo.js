@@ -107,45 +107,80 @@ function synthFace(t, shift, drop = 0) {
   return { face: lm, blend };
 }
 
-// The demo figure moves as the dancer in the "Never Gonna Give You Up" video does: its body landmarks are
-// the pose model's, taken from two of the video's full-body shots (see demo-motion.js) and played back
-// one after the other, each fading into the next. The hands are fists made here, along the forearms, and
-// the face is made here too.
+// The demo figure moves as the dancer in the "Never Gonna Give You Up" video does. Its head, shoulders
+// and arms are the pose model's landmarks on two of the video's shots (see demo-motion.js), played one
+// after the other with each fading into the next. Those shots end at the knee, so the legs are made
+// here: both feet stay where they are on the ground, and the hips ride over them as far to each side and
+// as far down as the dancer's do. The fists and the face are made here too. Everything is in pixels of
+// the demo frame: x right, y down, z toward the camera.
+const LEN = { thigh: 232, shank: 196, hips: 96 };
+
 export function demoFrame(t) {
   const pose = Array.from({ length: 33 }, () => ({ x: 0, y: 0, visibility: 0 }));
   const hands = [];
-  const HIPS = { x: 640, y: 454 }; // where the middle of the hips goes in the demo's frame
-  const FADE = 0.2; // seconds either side of a join over which one shot becomes the next
-
-  const lengths = CLIPS.map((clip) => clip.length / FPS);
-  const total = lengths.reduce((a, b) => a + b, 0);
-  let at = ((t % total) + total) % total;
-  let n = 0;
-  while (at >= lengths[n]) at -= lengths[n++];
-  // a shot's landmarks at a time within it, between its frames
-  const read = (clip, time) => {
-    const f = Math.min(clip.length - 1, Math.max(0, time * FPS));
-    const [a, b] = [clip[Math.floor(f)], clip[Math.min(clip.length - 1, Math.floor(f) + 1)]];
-    return a.map((p, k) => p.map((v, m) => v + (b[k][m] - v) * (f - Math.floor(f))));
-  };
-  let points = read(CLIPS[n], at);
-  // near a join, part-way to the other shot's nearest frame: half and half at the join itself
-  const blend = (other, share) => points.map((p, k) => p.map((v, m) => v + (other[k][m] - v) * share));
-  const next = CLIPS[(n + 1) % CLIPS.length];
-  const before = CLIPS[(n + CLIPS.length - 1) % CLIPS.length];
-  if (lengths[n] - at < FADE) points = blend(read(next, 0), 0.5 * (1 - (lengths[n] - at) / FADE));
-  else if (at < FADE) points = blend(read(before, before.length / FPS), 0.5 * (1 - at / FADE));
-
-  const place = {}; // landmark number → { x, y, z } in demo pixels, z toward the camera
-  POINTS.forEach((id, k) => {
-    const [x, y, z] = points[k];
-    place[id] = { x: HIPS.x + x, y: HIPS.y + y, z: -z };
-    pose[id] = { x: place[id].x / W, y: place[id].y / H, z: z / W, visibility: 1 };
-  });
+  // landmark z is in image widths, negative toward the camera
+  const set = (i, p) => (pose[i] = { x: p.x / W, y: p.y / H, z: -(p.z ?? 0) / W, visibility: 1 });
+  const add = (p, v, s = 1) => ({ x: p.x + v.x * s, y: p.y + v.y * s, z: (p.z ?? 0) + (v.z ?? 0) * s });
   const norm = (v) => {
     const l = Math.hypot(v.x, v.y, v.z) || 1;
     return { x: v.x / l, y: v.y / l, z: v.z / l };
   };
+  const FADE = 0.2; // seconds either side of a join over which one shot becomes the next
+
+  const lengths = CLIPS.map((clip) => clip.length / FPS);
+  const total = lengths.reduce((a, b) => a + b, 0);
+  let time = ((t % total) + total) % total;
+  let n = 0;
+  while (time >= lengths[n]) time -= lengths[n++];
+  // a shot's numbers at a time within it, between its frames
+  const read = (clip, when) => {
+    const f = Math.min(clip.length - 1, Math.max(0, when * FPS));
+    const [a, b] = [clip[Math.floor(f)], clip[Math.min(clip.length - 1, Math.floor(f) + 1)]];
+    return a.map((v, k) => v + (b[k] - v) * (f - Math.floor(f)));
+  };
+  let row = read(CLIPS[n], time);
+  // near a join, part-way to the other shot's nearest frame: half and half at the join itself
+  const toward = (other, share) => row.map((v, k) => v + (other[k] - v) * share);
+  const next = CLIPS[(n + 1) % CLIPS.length];
+  const before = CLIPS[(n + CLIPS.length - 1) % CLIPS.length];
+  if (lengths[n] - time < FADE) row = toward(read(next, 0), 0.5 * (1 - (lengths[n] - time) / FADE));
+  else if (time < FADE) row = toward(read(before, before.length / FPS), 0.5 * (1 - time / FADE));
+
+  // The hips over the feet, and the upper body on the hips
+  const hips = { x: 640 + row[0], y: 454 + row[1], z: 0 };
+  const place = {};
+  POINTS.forEach((id, k) => {
+    place[id] = { x: hips.x + row[2 + k * 3], y: hips.y + row[3 + k * 3], z: row[4 + k * 3] };
+    set(id, place[id]);
+  });
+  const sway = Math.max(-1, Math.min(1, row[0] / 35)); // +1: weight on the figure's left foot (image right)
+  // the hips turn half as far as the shoulders are seen to
+  const turn = Math.asin(Math.max(-1, Math.min(1, (place[12].z - place[11].z) / 190))) / 2;
+
+  // Legs: both feet keep their place. The weighted leg is nearly straight; the free one bends, its knee
+  // coming forward and its heel lifting.
+  for (const side of ['left', 'right']) {
+    const [hip, knee, ankle, heel, toe] = side === 'left' ? [23, 25, 27, 29, 31] : [24, 26, 28, 30, 32];
+    const dir = side === 'left' ? 1 : -1;
+    const free = Math.max(0, -dir * sway); // 1 when the weight is on the other foot
+    const Hp = { x: hips.x + (dir * LEN.hips / 2) * Math.cos(turn), y: hips.y - dir * 6 * sway, z: (-dir * LEN.hips / 2) * Math.sin(turn) };
+    const lift = 26 * free;
+    const A = { x: 640 + dir * 62, y: 884 - lift, z: -20 - 10 * free };
+    // The knee: where the thigh and shank meet, pushed forward out of the straight line from hip to ankle
+    const span = Math.hypot(A.x - Hp.x, A.y - Hp.y, A.z - Hp.z);
+    const reach = Math.min(span, LEN.thigh + LEN.shank - 1);
+    const along = (LEN.thigh ** 2 - LEN.shank ** 2 + reach ** 2) / (2 * reach);
+    const out = Math.sqrt(Math.max(0, LEN.thigh ** 2 - along ** 2));
+    const axis = norm({ x: A.x - Hp.x, y: A.y - Hp.y, z: A.z - Hp.z });
+    const K = add(add(Hp, axis, along), { x: -dir * 0.25 * free, y: 0, z: 1 }, out);
+    set(hip, Hp);
+    set(knee, K);
+    set(ankle, A);
+    const footDir = norm({ x: dir * 0.2, y: 0.25 * free, z: 1 });
+    set(heel, { x: A.x - dir * 2, y: A.y + 34 - 6 * free, z: A.z - 28 });
+    set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
+  }
+
   // Fists: knuckles along the forearm, thumb side up
   for (const [e, w] of [[13, 15], [14, 16]]) {
     const [E, Wr] = [place[e], place[w]];
@@ -159,6 +194,6 @@ export function demoFrame(t) {
   // Zoom out: shrink the whole figure about a point a little below the middle of the frame
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
-  const { face, blend: faceBlend } = synthFace(t, place[0].x - 640, place[0].y - 20 - 95);
-  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend: faceBlend };
+  const { face, blend } = synthFace(t, place[0].x - 640, place[0].y - 20 - 95);
+  return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
 }
