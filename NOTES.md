@@ -558,8 +558,14 @@ already takes, so the rig is unchanged:
 ### What came of it
 
 MediaPipe stays the default; RTMW3D is kept as an experimental choice and is not being developed further.
+On the published page (a build stamped with its commit) the RTMW3D choices are listed but disabled, marked
+"local build only"; a checkout served locally can still pick them.
 
-- **Speed:** much slower on the same machine. It is a far larger network, the crop is read back to the
+- **Speed:** much slower on the same machine. RTMW3D-L 16-bit alone, on an Apple M2, random input, six
+  runs: 89–106 ms on WebGPU, 950–1030 ms on the CPU (one thread: the page is not cross-origin isolated,
+  and GitHub Pages cannot send the headers that would make it so). The 8-bit file showed 1159 ms in the
+  app with the session on WebGPU, which is the CPU's speed; most likely its integer operators are not
+  ones the WebGPU backend has, so they fall back to the CPU (not checked against the file). It is a far larger network, the crop is read back to the
   CPU for pre-processing, and MediaPipe's face model still runs beside it.
 - **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
   scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but

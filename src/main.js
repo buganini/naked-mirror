@@ -134,9 +134,16 @@ function ensureDetector(region) {
 
 const trackerSelect = $('optTracker');
 trackerSelect.add(new Option('MediaPipe', 'mediapipe'));
-for (const [file, label] of RTMW_MODELS) trackerSelect.add(new Option(label, file));
+// The published page offers MediaPipe alone: the RTMW3D models are an experiment, large, and too slow
+// without WebGPU. They are still listed there, greyed out, so it is plain that a checkout has them.
+const published = /^[0-9a-f]{7,}$/.test($('build').dataset.version);
+for (const [file, label] of RTMW_MODELS) {
+  const option = new Option(published ? `${label} · local build only` : label, file);
+  option.disabled = published;
+  trackerSelect.add(option);
+}
 const savedTracker = localStorage.getItem('tracker');
-if ([...trackerSelect.options].some((option) => option.value === savedTracker)) trackerSelect.value = savedTracker;
+if ([...trackerSelect.options].some((option) => option.value === savedTracker && !option.disabled)) trackerSelect.value = savedTracker;
 trackerSelect.addEventListener('change', () => localStorage.setItem('tracker', trackerSelect.value));
 
 let rtmw = null; // the RTMW3D tracker in use, once loaded
