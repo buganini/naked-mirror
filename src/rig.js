@@ -992,7 +992,16 @@ export function createRig(meta) {
         const hasAnkle = seen(idx('ankle'));
         const A0 = hasAnkle ? Q(idx('ankle')) : null;
         // The knee bends backward, so the shank points away from the front of the thigh
-        const thighRef = hasAnkle ? across(mul(sub(A0, K0), -1), sub(K0, Hp), pelvisForward) : pelvisForward;
+        // With the knee nearly straight the shank says little, and the pelvis has to: its forward, carried
+        // round with the thigh from where a hanging leg has it (the shortest turn from straight down to
+        // where the thigh points, no twist). The pelvis's forward as it stands will not do: a thigh
+        // raised level points along it, and one raised higher has its front on the other side of it.
+        const hang = mul(pelvisUp, -1);
+        const thighWay = unit(sub(K0, Hp));
+        const both = add(hang, thighWay);
+        const swung = 1 + dot(hang, thighWay);
+        const thighFront = swung > 0.05 ? sub(pelvisForward, mul(both, dot(both, pelvisForward) / swung)) : pelvisForward;
+        const thighRef = hasAnkle ? across(mul(sub(A0, K0), -1), sub(K0, Hp), thighFront) : thighFront;
         const K = limb(`${side} thigh`, j.hip, j.knee, atlasForward, Hp, K0, thighRef);
         if (hasAnkle) {
           const hasFoot = seen(idx('heel')) && seen(idx('toe'));

@@ -359,8 +359,10 @@ function pistolSquat(t) {
   const deep = ease((at - 0.6) / 2) * (1 - ease((at - 3.2) / 1.8)); // 0 standing, 1 at the bottom
 
   // the hips sink, and sit back behind the standing foot as they do
-  const hips = { x: dir * 40 * over, y: -427.8 + 282 * deep, z: -150 * deep };
-  const lean = 0.65 * deep; // the trunk's lean forward, radians
+  // (at the bottom the thigh lies on the calf: the knee closed to 35 degrees, well in front of the toes,
+  // the hips 90 above the ankle and 98 behind it)
+  const hips = { x: dir * 40 * over, y: -427.8 + 338 * deep, z: -98 * deep };
+  const lean = 0.8 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
   const head = add(chest, { x: 0, y: -Math.cos(lean * 0.3), z: Math.sin(lean * 0.3) }, 126);
   set(0, add(head, { x: 0, y: 20, z: 70 }));
@@ -405,8 +407,8 @@ function pistolSquat(t) {
       // The free leg: swung up in front until it is level, the knee a little bent the way a knee bends
       // (so that the rig is never left to guess which way the thigh faces); the foot comes off the
       // ground at once and the toes point up at the end
-      const swing = 1.3 * deep + 0.12 * over; // with the trunk's lean, about 115° at the hip: what a straight leg allows
-      const bend = 0.2 * over; // 23 degrees at the knee: under 20 the rig is not sure which way the thigh faces, and it twisted as it came level
+      const swing = 1.45 * deep + 0.12 * over; // with the trunk's lean, about 115° at the hip: what a straight leg allows
+      const bend = 0.03 * over; // all but straight
       const thigh = norm({ x: side * 0.04, y: Math.cos(swing + bend), z: Math.sin(swing + bend) });
       const shank = norm({ x: side * 0.04, y: Math.cos(swing - bend), z: Math.sin(swing - bend) });
       const K = add(Hp, thigh, BODY.thigh);

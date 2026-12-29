@@ -1103,3 +1103,19 @@ rig's own rule that the pelvis tips less than the chest), 158 to 165 in the othe
   that fully only above 20 degrees at the knee, and otherwise mixes in the pelvis's forward, which a
   level thigh points straight along. The free knee was bent 14 degrees; now 23. Largest turn of a
   thigh between frames: 2.3 degrees (was 11 to 13).
+
+### Pistol squat: lower, and the free leg straight (after a tutorial the user linked)
+
+The user linked a pistol squat tutorial: not low enough, leg not straight enough. In it the thigh
+lies on the calf at the bottom, the knee is well past the toes, and the free leg is straight and
+level just off the floor. The demo's knee now closes to 35 degrees (was 58), with the hips 90 above
+the ankle and 98 behind it, the trunk leaning 0.8 rad, and the free knee bent under 4 degrees.
+
+A straight free leg is what had made the thigh twist (see above), so that was fixed in the rig
+instead of by bending the knee. With the knee nearly straight the rig faced the thigh by the
+pelvis's forward, projected square to the thigh. A thigh raised level points along that, and one
+raised higher has it on the wrong side. The fallback is now the pelvis's forward carried round with
+the thigh by the shortest turn from straight down (no twist); for a hanging leg it is what it was.
+Largest turn of a thigh between frames with the straight leg: 2.5 degrees. The old and new rig run
+on the 25 stored camera frames give identical matrices (`.cache/frames/tools/rigdiff.mjs`, which
+needs a copy of the old `rig.js` beside the new).
