@@ -502,7 +502,7 @@ for (const key of Object.keys(REGIONS)) regionInput(key).addEventListener('chang
 syncRegionSummary();
 
 // Muscle opacity: the button cycles through presets, the slider fine-tunes
-const ALPHA_PRESETS = [100, 60, 30];
+const ALPHA_PRESETS = [100, 65, 30];
 const alphaInput = $('optAlpha');
 const alphaBtn = $('btnAlpha');
 const syncAlphaLabel = () => (alphaBtn.textContent = `Muscle ${alphaInput.value}%`);

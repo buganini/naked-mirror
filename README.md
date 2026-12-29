@@ -41,7 +41,7 @@ The face is MediaPipe's either way. Processing still happens in the browser only
 - **Hover and select** — hover a part to see its name; click it to keep it highlighted (click again or click empty space to clear). The tooltip's second line says what the part is — bone, cartilage, tooth, ligament/tendon, or skeletal muscle with its fibre arrangement where that is clear-cut.
 - **Secondary language** — names are in English, with a second language in brackets after them, for example `Long head of biceps brachii · left (左肱二頭肌長頭)`. It is picked from the browser's language and can be changed or turned off. Traditional Chinese (zh-TW) is the only one so far.
 - **Regions** — choose any combination of *Arms & hands*, *Torso*, *Legs & feet* and *Face*.
-- **Layers** — toggle video, bones, cartilage, muscles, ligaments & tendons, and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 60% → 30%; the slider fine-tunes it.
+- **Layers** — toggle video, bones, cartilage, muscles, ligaments & tendons, and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 65% → 30%; the slider fine-tunes it. It starts at 65%.
 - **Camera thumbnail** — the untouched camera picture stays in the bottom-right corner, so the model can be compared with it even when the view is turned.
 - **Pause** — the Pause button (or Space) freezes the camera frame or the demo, and the pose with it, so the body can be turned and its parts hovered without holding still.
 - Switch between front and rear cameras. The page opens on a synthetic demo animation, so it can be explored without a camera.
