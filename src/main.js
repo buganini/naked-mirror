@@ -356,12 +356,20 @@ function detect(now) {
 let paused = false;
 let demoClock = 0; // seconds of demo animation played so far; stands still while paused
 // Which motion the demo plays: a drop-down at the left of the controls, there while the demo is
-let demoMotion = DEMO_MOTIONS[0][0];
+// The address can name it (?motion=pistol), and follows the drop-down (in place: no step is added to
+// the browser's history), so a motion can be linked to.
+const asked = new URLSearchParams(location.search).get('motion');
+let demoMotion = DEMO_MOTIONS.some(([id]) => id === asked) ? asked : DEMO_MOTIONS[0][0];
 for (const [id, label] of DEMO_MOTIONS) $('optMotion').add(new Option(label, id));
+$('optMotion').value = demoMotion;
 $('optMotion').addEventListener('change', () => {
   demoMotion = $('optMotion').value;
   demoClock = 0;
   setPaused(false);
+  const url = new URL(location.href);
+  if (demoMotion === DEMO_MOTIONS[0][0]) url.searchParams.delete('motion');
+  else url.searchParams.set('motion', demoMotion);
+  history.replaceState(null, '', url);
 });
 let lastFrameTime = null;
 const btnPause = $('btnPause');

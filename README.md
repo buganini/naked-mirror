@@ -47,7 +47,7 @@ With any of these the face is still MediaPipe's, from its face model alone. On t
 - **Layers** — toggle video, bones, cartilage, muscles, ligaments & tendons, and landmarks. Muscle opacity: the button (or the `M` key) cycles 100% → 65% → 30%; the slider fine-tunes it. It starts at 65%.
 - **Camera thumbnail** — the untouched camera picture stays in the bottom-right corner, so the model can be compared with it even when the view is turned.
 - **Pause** — the Pause button (or Space) freezes the camera frame or the demo, and the pose with it, so the body can be turned and its parts hovered without holding still.
-- Switch between front and rear cameras. The page opens on a demo animation, so it can be explored without a camera; a drop-down picks its motion (Rick Roll, Pistol Squat, Bulgarian Split Squat).
+- Switch between front and rear cameras. The page opens on a demo animation, so it can be explored without a camera; a drop-down picks its motion (Rick Roll, Pistol Squat, Bulgarian Split Squat), and so can the address: `?motion=rickroll`, `?motion=pistol` or `?motion=bulgarian`.
 
 ## Anatomy data
 
