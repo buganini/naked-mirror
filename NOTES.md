@@ -1088,3 +1088,18 @@ atlas):
 After: 157 to 190 mm in the pistol squat (the waist bends up to 30 degrees at the bottom, by the
 rig's own rule that the pelvis tips less than the chest), 158 to 165 in the other two. Check:
 `.cache/frames/tools/waist.mjs`.
+
+### Demo: the fist went into the belly, and the free thigh twisted
+
+- **Fist into the trunk** (Rick Roll). A fist curls back toward the body, so with the wrist 57 px in
+  front the finger joints were as little as 43 mm in front of the trunk's middle plane (the belly's
+  front is about 100). The hand is now made twice: if a finger joint over the trunk is nearer than
+  100 px, the wrist comes forward by what is missing, the elbow by a third of it, and the arm bones
+  are given their lengths again. Least clearance after: 157 mm. This is the push that doubled the
+  hand's size before the rig was given `world`; with it the hand's scale is unchanged (0.41 to 0.56).
+  Check: `.cache/frames/tools/clip.mjs`.
+- **Free thigh in the pistol squat.** As it came level (2.07 s going down, 3.8 s coming up) it turned
+  about 25 degrees about its own length and back. The rig faces a thigh by the shank's bend, trusts
+  that fully only above 20 degrees at the knee, and otherwise mixes in the pelvis's forward, which a
+  level thigh points straight along. The free knee was bent 14 degrees; now 23. Largest turn of a
+  thigh between frames: 2.3 degrees (was 11 to 13).

@@ -279,7 +279,13 @@ function rickRoll(t) {
   // is no fold to go by, and the thumb goes up and toward the camera instead; the two are mixed by how
   // bent the elbow is.  The right hand is the mirrored one.
   const REF = { x: 0, y: 0.5, z: -0.866 }; // little-finger side for a straight arm: down and away
-  for (const [sh, e, w] of [[11, 13, 15], [12, 14, 16]]) {
+  // A hand in front of the trunk is in front of it, fingers and all: the capture's depth for a wrist is
+  // loose, and a fist curls back toward the body. So the hand is made, and if any finger joint over
+  // the trunk comes nearer the trunk's middle than its front is (CLEAR), the wrist is brought forward
+  // by what is missing and the elbow by a third of that, the two arm bones are given their lengths
+  // again, and the hand is made once more.
+  const CLEAR = 100;
+  for (const [sh, e, w] of [[11, 13, 15], [12, 14, 16]]) for (let pass = 0; pass < 2; pass++) {
     const Wr = place[w];
     const [Sh, El] = [place[sh], place[e]];
     const way = { x: Wr.x - El.x, y: Wr.y - El.y, z: Wr.z - El.z };
@@ -295,6 +301,25 @@ function rickRoll(t) {
     const bent = Math.min(1, Math.hypot(fold.x, fold.y, fold.z) / 0.5);
     const across = norm({ x: fold.x * bent + rest.x * (1 - bent) * 0.5, y: fold.y * bent + rest.y * (1 - bent) * 0.5, z: fold.z * bent + rest.z * (1 - bent) * 0.5 });
     const hand = synthHand(Wr, fd, across, 46, grip, w === 16);
+    if (!pass) {
+      let short = 0;
+      for (const p of hand.slice(5)) {
+        const up = (hips.y - p.y) / (hips.y - (place[11].y + place[12].y) / 2); // 0 at the hips, 1 at the shoulders
+        const aside = Math.abs(p.x - (hips.x + ((place[11].x + place[12].x) / 2 - hips.x) * up));
+        const over = Math.max(0, Math.min(1, (120 - aside) / 30)) * Math.max(0, Math.min(1, Math.min(up + 0.1, 1 - up) / 0.1));
+        short = Math.max(short, (CLEAR - p.z) * over);
+      }
+      if (short > 0) {
+        place[w] = { ...Wr, z: Wr.z + short };
+        place[e] = { ...El, z: El.z + short / 3 };
+        for (const [from, to, length] of [[sh, e, 165], [e, w, 142]]) {
+          const d = norm({ x: place[to].x - place[from].x, y: place[to].y - place[from].y, z: place[to].z - place[from].z });
+          place[to] = { x: place[from].x + d.x * length, y: place[from].y + d.y * length, z: place[from].z + d.z * length };
+          set(to, place[to]);
+        }
+      }
+      continue;
+    }
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 
@@ -381,7 +406,7 @@ function pistolSquat(t) {
       // (so that the rig is never left to guess which way the thigh faces); the foot comes off the
       // ground at once and the toes point up at the end
       const swing = 1.3 * deep + 0.12 * over; // with the trunk's lean, about 115° at the hip: what a straight leg allows
-      const bend = 0.12 * over;
+      const bend = 0.2 * over; // 23 degrees at the knee: under 20 the rig is not sure which way the thigh faces, and it twisted as it came level
       const thigh = norm({ x: side * 0.04, y: Math.cos(swing + bend), z: Math.sin(swing + bend) });
       const shank = norm({ x: side * 0.04, y: Math.cos(swing - bend), z: Math.sin(swing - bend) });
       const K = add(Hp, thigh, BODY.thigh);
