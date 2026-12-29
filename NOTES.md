@@ -977,3 +977,15 @@ camera too, and it is left alone; the demo turns its head more slowly instead (t
 over 0.6 s, held to ±0.5 rad). Scale now 0.470–0.484 over the loop, against 0.476–0.482 with no turn
 at all.
 
+### Demo: the fists
+
+"The fingers are not steady", then "impossible poses come out". The made-up fist was turned about the
+forearm so that its little-finger side was whatever of "down" the forearm left over, which spins as the
+forearm passes upright (finger points moving 9 px per 10 ms about the wrist), and nothing tied it to
+what a wrist can do; both hands were also the same hand. Now the thumb is on the side the elbow folds
+toward (a forearm at rest), which comes from the arm itself; with the arm nearly straight, where there
+is no fold, it goes up and toward the camera, the two mixed by the elbow's bend. Directions are
+averaged over 0.1 s, and the right hand is the left one mirrored. Largest finger step about the wrist
+5.5 px per 10 ms, all of it while the arm is thrown out. Looked at as eight stills: fists on the ends
+of the forearms; one still (0.4 s) has the left fist's fingers in a muddle against the belly.
+

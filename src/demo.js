@@ -11,8 +11,10 @@ const at = (p, v, s) => ({ x: p.x + v.x * s, y: p.y + v.y * s });
 
 // Synthesizes a 21-point hand in 3D. wrist: {x, y, z}; d: unit vector the fingers point along; n: unit
 // vector across the palm toward the little finger; curl: 0 (open) to 1 (fist). z is toward the camera.
-function synthHand(wrist, d, n, size, curl) {
-  const m = { x: d.y * n.z - d.z * n.y, y: d.z * n.x - d.x * n.z, z: d.x * n.y - d.y * n.x }; // out of the palm
+// `mirror` makes it the other hand: the palm faces the other way.
+function synthHand(wrist, d, n, size, curl, mirror = false) {
+  const sign = mirror ? -1 : 1;
+  const m = { x: sign * (d.y * n.z - d.z * n.y), y: sign * (d.z * n.x - d.x * n.z), z: sign * (d.x * n.y - d.y * n.x) }; // out of the palm
   const pt = (along, side, out = 0) => ({
     x: wrist.x + (d.x * along + n.x * side + m.x * out) * size,
     y: wrist.y + (d.y * along + n.y * side + m.y * out) * size,
@@ -215,13 +217,36 @@ export function demoFrame(t) {
     set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
   }
 
-  // Fists: knuckles along the forearm, thumb side up
-  for (const [e, w] of [[13, 15], [14, 16]]) {
-    const [E, Wr] = [place[e], place[w]];
-    const fd = norm({ x: Wr.x - E.x, y: Wr.y - E.y, z: Wr.z - E.z });
-    const down = fd.y; // the part of "down" along the forearm, taken out to leave the little-finger side
-    const across = norm({ x: -fd.x * down, y: 1.001 - fd.y * down, z: -fd.z * down });
-    const hand = synthHand(Wr, fd, across, 46, 1);
+  // Fists: knuckles along the forearm, turned as a forearm at rest has them: the thumb on the side the
+  // elbow folds toward (toward the shoulder), so the palm faces across the elbow's hinge. That comes
+  // from the arm itself, so it is always a hand the wrist can hold. With the arm nearly straight there
+  // is no fold to go by, and the thumb goes up and toward the camera instead; the two are mixed by how
+  // bent the elbow is. Directions are read over a tenth of a second, since the fingers show every
+  // tremor of the forearm four times over.
+  const REF = { x: 0, y: 0.5, z: -0.866 }; // little-finger side for a straight arm: down and away
+  for (const [sh, e, w] of [[11, 13, 15], [12, 14, 16]]) {
+    const Wr = place[w];
+    const way = { x: 0, y: 0, z: 0 };
+    const back = { x: 0, y: 0, z: 0 }; // from the shoulder to the elbow
+    for (const d of [-0.05, -0.025, 0, 0.025, 0.05]) {
+      const r = sample(t + d);
+      const at = (id, k) => r[2 + POINTS.indexOf(id) * 3 + k];
+      ['x', 'y', 'z'].forEach((axis, k) => {
+        way[axis] += at(w, k) - at(e, k);
+        back[axis] += at(e, k) - at(sh, k);
+      });
+    }
+    const fd = norm(way);
+    const upper = norm(back);
+    const off = (v) => {
+      const along = fd.x * v.x + fd.y * v.y + fd.z * v.z;
+      return { x: v.x - fd.x * along, y: v.y - fd.y * along, z: v.z - fd.z * along };
+    };
+    const fold = off(upper); // its length is the sine of the elbow's bend
+    const rest = norm(off(REF));
+    const bent = Math.min(1, Math.hypot(fold.x, fold.y, fold.z) / 0.5);
+    const across = norm({ x: fold.x * bent + rest.x * (1 - bent) * 0.5, y: fold.y * bent + rest.y * (1 - bent) * 0.5, z: fold.z * bent + rest.z * (1 - bent) * 0.5 });
+    const hand = synthHand(Wr, fd, across, 46, 1, w === 16);
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 
