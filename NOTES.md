@@ -933,3 +933,20 @@ the shoulder line a fixed 190, its turn from the same slow reading (depth differ
 side); each arm moves with its shoulder, the head with the middle. In the demo: shoulder width 147–149
 and trunk 226 at every 10 ms (both × the 0.78 zoom), largest joint step 8 px per 10 ms.
 
+Then: the neck and the turn of the head are off. The captured nose and ears had been moved along with
+the shoulders' middle while the made-up face stayed a front view, so the two disagreed. The head is now
+built as before the capture: a fixed 126 above the shoulders' middle, nose and ears placed on it, turned
+by what the capture says (nose off the middle of the ears, averaged over 0.2 s, held to ±0.4 rad, which
+is as far as the front-view face can follow). Largest head step 5 px per 10 ms; 24 frames of playback
+show the head upright on a straight neck throughout.
+
+### A camera frame from MoveNet (the user: more than half the frames lost)
+
+One Copy frame, sitting close: head and shoulders fill the picture, elbows at the bottom edge, no hips.
+Scores: nose 0.52, eyes 0.73 and 0.65, ears 0.50 and 0.45, shoulders 0.12 and 0.13, elbows 0.06 and
+0.21, wrists 0.03 and 0.08. So somebody is found (top 0.73) but the shoulders fall under the share of
+the top score that counts as seen, and without shoulders there is no body. Nothing for the flow to
+carry either: it only keeps a point the model had a moment before. MoveNet was trained on whole
+figures; at a desk it sees a head. Not a threshold to tune: 0.12 is where it scores joints that are
+not there at all.
+
