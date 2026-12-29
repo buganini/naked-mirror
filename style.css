@@ -61,6 +61,8 @@ main {
 .intro .with { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #b9b5ac; }
 .intro .with select { flex: 1; min-width: 0; font: inherit; color: #e8e4da; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 6px 8px; }
 .intro .with option { color: #111; }
+.intro .build { margin: 0; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #8d897f; }
+.intro .build a { color: inherit; }
 .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 
 button {

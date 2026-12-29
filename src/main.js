@@ -65,6 +65,21 @@ function setStageSize(w, h) {
   stage.style.setProperty('--ar', (w / h).toFixed(4));
 }
 
+// Which build this is, under the model list: the commit the deploy wrote into the page (see the workflow),
+// or a note that the page is being served as it stands in the working folder
+{
+  const build = $('build');
+  const version = build.dataset.version;
+  if (/^[0-9a-f]{7,}$/.test(version)) {
+    const link = document.createElement('a');
+    link.href = `https://github.com/buganini/naked-mirror/commit/${version}`;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = version;
+    build.append('commit ', link);
+  } else build.textContent = 'local build';
+}
+
 // ---------- Detectors (each loads the first time it is needed) ----------
 
 let visionPromise = null;
