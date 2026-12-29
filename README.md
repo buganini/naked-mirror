@@ -13,9 +13,9 @@ Camera frames and detection results never leave the page. The one way anything g
 The welcome card's **with** list chooses what finds the body and hands:
 
 - **MediaPipe** (the default) — its holistic model: one bundle (14 MB) that finds the body, then looks for the hands and the face where the body has them, so all three belong to the same person. It follows one person.
-- **RTMW3D** (experimental, **local build only**: greyed out on the published page) — one network for body, feet and hands with a depth for each point, run with ONNX Runtime Web on WebGPU (or the CPU without it). L and X sizes, in 16-, 32- and 8-bit; 59–369 MB, downloaded once from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)) with the runtime from jsDelivr. A copy in `.cache/rtmw/` beside the page is used instead when there is one. Its training data includes sets limited to non-commercial use.
+- **RTMW3D-L** (experimental, **local build only**: greyed out on the published page) — one network for body, feet and hands with a depth for each point. With `make run` it is run by the page's own server, in native ONNX Runtime (CoreML on a Mac, CUDA or the CPU on Linux); served any other way it runs in the browser with ONNX Runtime Web on WebGPU (or the CPU without it), with the runtime from jsDelivr. The model is 230 MB, from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)), kept in `.cache/rtmw/`. Its training data includes sets limited to non-commercial use.
 
-With RTMW3D the face is still MediaPipe's, from its face model alone. Processing still happens in the browser only.
+With RTMW3D the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
 
 ## Features
 
@@ -90,6 +90,14 @@ Then serve the folder:
 python3 tools/serve.py   # like `python3 -m http.server 8731`, but nothing is cached, so edits show on reload
 ```
 
+Or let `make` do all of it (macOS and Linux):
+
+```bash
+make run
+```
+
+That builds the anatomy model if it is missing, makes a Python environment in `.venv` with ONNX Runtime ([uv](https://docs.astral.sh/uv/) is used when installed, otherwise `python3 -m venv`), downloads the RTMW3D-L model (230 MB) into `.cache/rtmw/`, and starts the same server, which then also runs RTMW3D for the page. `make run PORT=9000` changes the port; on Linux with an NVIDIA card, `make run ORT=onnxruntime-gpu` (needs a matching CUDA and cuDNN). Measured on an Apple M2: 33 ms a frame through the server on CoreML, against about 100 ms in the browser on WebGPU. Linux has not been tried.
+
 Open <http://localhost:8731> (camera access requires localhost or HTTPS).
 
 ## Deploy to GitHub Pages
@@ -98,6 +106,9 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 
 ## Structure
 
+- `Makefile` — `make run`: Python environment, models and the server in one step
+- `tools/serve.py` — the local server: nothing cached, and RTMW3D inference when ONNX Runtime is installed
+- `src/rtmw.js` — RTMW3D as the tracker, on the local server or in the browser
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model
 - `src/rig.js` — pose, hand and face landmarks → one 3D transform per rig segment (limb depth and twist, spine, shoulder girdle, fingers, toes, head, trunk collision, girth fitting, smoothing)

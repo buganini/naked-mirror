@@ -193,7 +193,7 @@ function showTracking() {
   const fps = `${perSecond.toFixed(0)} fps`;
   if (!rtmwWanted) trackingEl.textContent = `${label} · holistic · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
-  else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
+  else trackingEl.textContent = `${label} · ${rtmw.where} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
   // the pose model's answer was thrown out for disagreeing with the face, and the last good one is being carried
   if (renderer.held()) trackingEl.textContent += ' · pose held';
 }

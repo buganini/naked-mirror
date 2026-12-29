@@ -1,8 +1,8 @@
 // RTMW3D as the tracker for the body and hands, in place of MediaPipe's pose and hand models.
 //
 // RTMW3D (MMPose) is one network that finds 133 points on a person — body, feet, face and both hands —
-// with a depth for each, in metres about the pelvis. It runs here with ONNX Runtime Web (WebGPU, or the
-// CPU when there is none). Its answers are turned into what the rig already takes: MediaPipe's 33 pose
+// with a depth for each, in metres about the pelvis. It runs on the page's own server when that can run
+// it (see tools/serve.py), and otherwise here with ONNX Runtime Web (WebGPU, or the CPU when there is none). Its answers are turned into what the rig already takes: MediaPipe's 33 pose
 // landmarks, the same in metres, and 21 landmarks per hand. The face stays with MediaPipe: RTMW3D has 68
 // points on it and no iris or expression scores.
 //
@@ -22,12 +22,9 @@ const SHARE = Number(params.get('rtmwshare') ?? 0.35);
 const NOBODY = Number(params.get('rtmwmin') ?? 0.5);
 
 export const RTMW_MODELS = [
-  ['rtmw3d-l-fp16.onnx', 'RTMW3D-L 16-bit (115 MB)'],
-  ['rtmw3d-l-fp32.onnx', 'RTMW3D-L 32-bit (230 MB)'],
-  ['rtmw3d-l-int8-all.onnx', 'RTMW3D-L 8-bit (59 MB)'],
-  ['rtmw3d-x-fp16.onnx', 'RTMW3D-X 16-bit (185 MB)'],
-  ['rtmw3d-x-fp32.onnx', 'RTMW3D-X 32-bit (369 MB)'],
-  ['rtmw3d-x-int8-all.onnx', 'RTMW3D-X 8-bit (94 MB)'],
+  // L in 32-bit only. X is half as fast again for the same published accuracy. The 16-bit files give a few points in a hundred a depth 5–80 cm off on a GPU, for a
+  // fifth less time; the 8-bit ones run on the CPU whatever is asked for, at a frame a second.
+  ['rtmw3d-l-fp32.onnx', 'RTMW3D-L (230 MB)'],
 ];
 
 const [IN_W, IN_H] = [288, 384];
@@ -61,7 +58,28 @@ async function whereIs(file) {
   return found ? near : MODEL_HOME + file;
 }
 
-export async function createRtmw(file) {
+// The model run by the page's own server (tools/serve.py with ONNX Runtime, which `make run` sets up):
+// native code on the same computer, several times faster than the browser. The crop goes to it as it is
+// and the points come back; the server listens on this computer only. Null when there is no such server
+// or it does not have the file.
+async function onServer(file) {
+  if (params.get('ep')) return null; // a backend in the browser was asked for by name
+  const has = await fetch('infer').then((r) => (r.ok ? r.json() : null), () => null);
+  if (!has?.models?.includes(file)) return null;
+  const where = { provider: '' };
+  const run = async (pixels) => {
+    const response = await fetch(`infer?model=${file}`, { method: 'POST', body: pixels });
+    if (!response.ok) throw new Error(`the server could not run ${file}: ${await response.text()}`);
+    where.provider = response.headers.get('X-Provider') ?? '';
+    const numbers = new Float32Array(await response.arrayBuffer());
+    return { k: numbers.subarray(0, 399), scores: numbers.subarray(399, 532) };
+  };
+  await run(new Uint8ClampedArray(IN_W * IN_H * 4)); // loads the model there, which takes a few seconds
+  return { run, release: async () => {}, where: () => `local server · ${where.provider}` };
+}
+
+// The model run in the page with ONNX Runtime Web
+async function inBrowser(file) {
   const ort = await import(`${ORT_BASE}ort.webgpu.min.mjs`);
   ort.env.wasm.wasmPaths = ORT_BASE;
   const url = await whereIs(file);
@@ -79,12 +97,27 @@ export async function createRtmw(file) {
     }
   }
   if (!session) throw failure;
+  const input = new Float32Array(3 * IN_W * IN_H);
+  const plane = IN_W * IN_H;
+  const run = async (pixels) => {
+    for (let i = 0; i < plane; i++) {
+      input[i] = (pixels[i * 4] - MEAN[0]) / STD[0];
+      input[plane + i] = (pixels[i * 4 + 1] - MEAN[1]) / STD[1];
+      input[2 * plane + i] = (pixels[i * 4 + 2] - MEAN[2]) / STD[2];
+    }
+    const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, IN_H, IN_W]) });
+    return { k: result.keypoints.data, scores: result.scores.data };
+  };
+  return { run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
+}
+
+export async function createRtmw(file) {
+  const model = (await onServer(file)) ?? (await inBrowser(file));
 
   const crop = document.createElement('canvas');
   crop.width = IN_W;
   crop.height = IN_H;
   const context = crop.getContext('2d', { willReadFrequently: true });
-  const input = new Float32Array(3 * IN_W * IN_H);
   let box = null; // where the person was, in picture pixels; there is no separate person detector
   let perMetre = 0; // pixels to a metre at the person, kept steady across frames
   let busy = false;
@@ -122,15 +155,7 @@ export async function createRtmw(file) {
     context.drawImage(source, 0, 0, w, h);
     context.setTransform(1, 0, 0, 1, 0, 0);
     const pixels = context.getImageData(0, 0, IN_W, IN_H).data;
-    const plane = IN_W * IN_H;
-    for (let i = 0; i < plane; i++) {
-      input[i] = (pixels[i * 4] - MEAN[0]) / STD[0];
-      input[plane + i] = (pixels[i * 4 + 1] - MEAN[1]) / STD[1];
-      input[2 * plane + i] = (pixels[i * 4 + 2] - MEAN[2]) / STD[2];
-    }
-    const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, IN_H, IN_W]) });
-    const k = result.keypoints.data;
-    const scores = result.scores.data;
+    const { k, scores } = await model.run(pixels);
     // back from the crop into the picture; the depth stays in metres about the pelvis
     const points = Array.from({ length: 133 }, (_, i) => [bx + (k[i * 3] / IN_W) * bw, by + (k[i * 3 + 1] / IN_H) * bh, k[i * 3 + 2] * Z_SIGN]);
     let top = 0;
@@ -180,7 +205,10 @@ export async function createRtmw(file) {
 
   const tracker = {
     file,
-    provider,
+    // where the model runs, for the status line: 'WebGPU', 'CPU', or 'local server · CoreML'
+    get where() {
+      return model.where();
+    },
     latest: null,
     milliseconds: 0,
     error: null,
@@ -205,7 +233,7 @@ export async function createRtmw(file) {
     release: async () => {
       while (busy) await new Promise((done) => setTimeout(done, 20));
       busy = true; // nothing more goes in
-      await session.release?.();
+      await model.release();
     },
   };
   return tracker;

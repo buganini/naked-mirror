@@ -48,12 +48,7 @@ const ORT_BASE = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VERSION}/di
 const MODEL_HOME = 'https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx/resolve/main/onnx/';
 // All take the same 288×384 crop and give the same 133 points; they differ in size and number format
 const MODELS = [
-  ['rtmw3d-l-fp16.onnx', 'RTMW3D-L, 16-bit (115 MB)'],
   ['rtmw3d-l-fp32.onnx', 'RTMW3D-L, 32-bit (230 MB)'],
-  ['rtmw3d-l-int8-all.onnx', 'RTMW3D-L, 8-bit (59 MB)'],
-  ['rtmw3d-x-fp16.onnx', 'RTMW3D-X, 16-bit (185 MB)'],
-  ['rtmw3d-x-fp32.onnx', 'RTMW3D-X, 32-bit (369 MB)'],
-  ['rtmw3d-x-int8-all.onnx', 'RTMW3D-X, 8-bit (94 MB)'],
 ];
 if (params.get('model')) MODELS.unshift([params.get('model'), params.get('model').split('/').pop()]);
 const MP_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
