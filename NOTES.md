@@ -517,7 +517,8 @@ into 640×640 from the top-left corner on grey 114, BGR, 0–255, not normalised
 
 Of the three 2D models tried this is the one worth having as a second opinion: small, permissively
 licensed, no detector, and it knows when a joint is not there. It is still only 17 points with no depth,
-hands or face. Not built into the app.
+hands or face. **Not adopted**: the app stays on MediaPipe alone. The model file stays in `.cache/rtmo/` for
+later comparisons.
 
 ## Experiment: RTMW3D
 
