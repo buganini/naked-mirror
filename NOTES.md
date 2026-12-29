@@ -1163,3 +1163,28 @@ line from the shoulders, and with the head nodding the skull's base, which is be
 face, was pushed down the neck. Now the neck is placed first (0.9 of the lean, 0.58 of the height)
 and the face above the skull's base along the head's own nod (0.45 of the lean): neck 99 to 110 mm,
 head tipped 26 degrees with the chest at 56, the head held up and looking ahead and a little down.
+
+### Thumbs in a fist, the head going forward with the chest, zoom
+
+- **Split squat thumbs.** The user: the thumbs point the wrong way. They stuck straight out toward the
+  chest. The demo's thumb bones were shorter than the atlas's (0.38/0.35/0.29 of wrist to middle
+  knuckle against 0.54/0.40/0.29), so the rig made up the length in depth and then, to keep the
+  thumb's joints in range, put the next two bones on the other side of the line of sight: 28, 60 and
+  98 degrees off their landmarks. The thumb is now built from atlas-length bones, open or wrapped
+  over the curled fingers: 1 to 3 degrees off in the split squat and pistol squat, 11 to 16 in the
+  Rick Roll (was 14 to 25).
+- **Pistol squat neck, third time.** The user: the head should go forward when the trunk leans, and
+  may be lifted a little; were joint ranges looked at? They had not been for the neck. The rig kept
+  the skull's base at the depth of the neck's base whatever the chest did, so with the chest tipped
+  56 degrees the neck stood upright on it: 44 degrees of extension at the neck's base alone.
+  **Rig change (camera too):** the skull base is carried forward by 0.85 of what the chest's lean
+  would carry it (`chestFrame[1][2]`). On the 25 stored camera frames, one changed (`broken.json`).
+  In the demo the neck's base goes round with the chest and the face's middle sits just above and
+  ahead of the skull base. At the bottom: head 82 mm ahead of the neck's base (was 21), neck leaning
+  53 degrees with the chest at 56, about 14 degrees of extension at its base and 23 under the skull,
+  neck 96 to 109 mm long.
+- **Zoom.** The wheel zooms on the place under the pointer, 1 to 8 times, never smaller than the
+  whole picture. The video and the landmark overlay are scaled in CSS; the anatomy is drawn zoomed by
+  the camera's view offset, so it stays sharp. Picking still works in whole-picture pixels.
+- Flip camera is hidden in the demo. The Motion drop-down was meant to be hidden with the camera on,
+  but `.controls label { display: inline-flex }` overrode `hidden`.

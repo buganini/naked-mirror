@@ -32,8 +32,15 @@ main {
   height: 100%;
 }
 
+.stage.mirror #gl { transform: scaleX(-1); }
+
+/* Scroll to zoom (see main.js): the picture and the landmarks are scaled here; the anatomy is drawn
+   zoomed by its own camera, so it stays sharp */
+.stage { overflow: hidden; --zoom: 1; --zx: 0%; --zy: 0%; }
+.stage video,
+.stage #overlay { transform-origin: 0 0; transform: translate(var(--zx), var(--zy)) scale(var(--zoom)); }
 .stage.mirror video,
-.stage.mirror canvas { transform: scaleX(-1); }
+.stage.mirror #overlay { transform: translate(var(--zx), var(--zy)) scale(var(--zoom)) translateX(100%) scaleX(-1); }
 
 .stage.no-video video { visibility: hidden; }
 /* Drag turns the view; turned, the anatomy no longer matches the picture, so the picture is dimmed */
@@ -123,6 +130,7 @@ button.primary:hover { background: #dd4a3e; }
   font-size: 14px;
 }
 .controls label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer; }
+.controls label[hidden] { display: none; } /* (the Motion drop-down, with the camera on) */
 .controls button { padding: 5px 12px; }
 .controls input[type="range"] { width: 110px; }
 

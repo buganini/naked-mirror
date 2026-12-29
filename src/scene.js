@@ -346,9 +346,22 @@ export function createRenderer(glCanvas) {
     renderer.readRenderTargetPixels(pickTarget, 0, 0, 1, 1, pickPixel);
     renderer.setRenderTarget(null);
     for (const item of meshes) item.mesh.material = item.material;
-    camera.clearViewOffset();
+    applyZoom();
     const hit = meshes[((pickPixel[0] << 16) | (pickPixel[1] << 8) | pickPixel[2]) - 1];
     return hit && pickPixel[3] > 0 ? { id: hit.id, label: hit.label, name: hit.name, kind: hit.kind } : null;
+  }
+
+  // Zoom: only the part of the picture that starts at (x, y), as fractions of the canvas from its top
+  // left, and is 1/scale of it each way is drawn, over the whole canvas, so it stays sharp
+  const zoom = { scale: 1, x: 0, y: 0 };
+  function applyZoom() {
+    const [w, h] = size;
+    if (zoom.scale > 1 && w) camera.setViewOffset(w, h, zoom.x * w, zoom.y * h, w / zoom.scale, h / zoom.scale);
+    else camera.clearViewOffset();
+  }
+  function setZoom(scale, x, y) {
+    Object.assign(zoom, { scale, x, y });
+    applyZoom();
   }
 
   // Turn the view: yaw about the body's vertical axis, pitch about the horizontal one (radians)
@@ -361,5 +374,5 @@ export function createRenderer(glCanvas) {
   const eyes = () => lastSolve?.eyes && Object.fromEntries(Object.entries(lastSolve.eyes).map(([eye, v]) => [eye, Object.fromEntries(Object.entries(v).map(([k, n]) => [k, Math.round(n * 100) / 100]))]));
   // (whether the last frame's pose was the carried one: see guard.js)
   const held = () => !!lastSolve?.held;
-  return { ready, render, pick, setView, eyes, held, get failure() { return failure; }, get count() { return meshes.length; } };
+  return { ready, render, pick, setView, setZoom, eyes, held, get failure() { return failure; }, get count() { return meshes.length; } };
 }

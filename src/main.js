@@ -234,6 +234,7 @@ async function startCamera() {
     mode = 'camera';
     intro.hidden = true;
     $('motions').hidden = true;
+    $('btnFlip').hidden = false;
     setStatus('');
     chooseTracker();
   } catch (err) {
@@ -250,6 +251,7 @@ function startDemo() {
   stage.classList.remove('mirror');
   mode = 'demo';
   $('motions').hidden = false;
+  $('btnFlip').hidden = true; // there is no camera to flip in the demo
   intro.hidden = false; // the welcome card sits on top of the demo
   setStatus('');
 }
@@ -568,6 +570,31 @@ optView.addEventListener('change', () => setView(VIEWS[optView.value] ?? 0, 0));
   const asked = new URLSearchParams(location.search).get('view');
   if (asked !== 'front' && asked in VIEWS) setView(VIEWS[asked], 0);
 }
+
+// ---------- Zoom ----------
+// The wheel (or a pinch on a trackpad) zooms in on the place under the pointer, up to 8 times, and
+// back out no further than the whole picture.
+const zoom = { scale: 1, x: 0, y: 0 }; // the picture is drawn at scale, moved by (x, y) of the stage's size
+function setZoom(scale, x, y) {
+  zoom.scale = Math.max(1, Math.min(8, scale));
+  zoom.x = Math.max(1 - zoom.scale, Math.min(0, x));
+  zoom.y = Math.max(1 - zoom.scale, Math.min(0, y));
+  stage.style.setProperty('--zoom', zoom.scale);
+  stage.style.setProperty('--zx', `${zoom.x * 100}%`);
+  stage.style.setProperty('--zy', `${zoom.y * 100}%`);
+  // the anatomy's canvas is mirrored as a whole, so its part of the picture is counted from the other side
+  const left = -zoom.x / zoom.scale;
+  renderer.setZoom(zoom.scale, stage.classList.contains('mirror') ? 1 - left - 1 / zoom.scale : left, -zoom.y / zoom.scale);
+}
+stage.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const [px, py] = [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
+  const scale = Math.max(1, Math.min(8, zoom.scale * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
+  // the place under the pointer stays under it
+  setZoom(scale, px - ((px - zoom.x) * scale) / zoom.scale, py - ((py - zoom.y) * scale) / zoom.scale);
+}, { passive: false });
+new MutationObserver(() => setZoom(zoom.scale, zoom.x, zoom.y)).observe(stage, { attributes: true, attributeFilter: ['class'] });
 
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest?.('button, a, input, select')) return;

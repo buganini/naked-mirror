@@ -1062,7 +1062,11 @@ export function createRig(meta) {
       const lateral = limitAngle(direction(atlasLeft), chestFrame[0], 1.4);
       const at = apply(matrix, head.atlasAt);
       matrix = segmentMatrix(frame([0, 0, 1], atlasLeft), head.atlasAt, frame(up, lateral), at, head.along, head.acrossScale);
-      const ahead = (J.spine.neckBase[1] - J.head.base[1]) * k * chestForward[2];
+      // (and when the chest leans toward the camera or away, the neck goes with it: the skull base is
+      // above the neck's base in the atlas, so it is carried forward by most of the chest's lean. Left
+      // at the depth of the neck's base, the head of someone bent forward stood on an upright neck,
+      // bent back from the chest by as much as the chest leant.)
+      const ahead = (J.spine.neckBase[1] - J.head.base[1]) * k * chestForward[2] + (J.head.base[2] - J.spine.neckBase[2]) * k * chestFrame[1][2] * 0.85;
       matrix[14] += neckTop[2] + ahead - apply(matrix, J.head.base)[2];
       // So far the head has been laid out as the picture shows it, pixel for pixel. Seen through the
       // lens, something at its depth is really smaller (or bigger) than it looks by a fixed ratio, so the

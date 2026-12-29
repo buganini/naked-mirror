@@ -21,8 +21,22 @@ function synthHand(wrist, d, n, size, curl, mirror = false) {
     z: wrist.z + (d.z * along + n.z * side + m.z * out) * size,
   });
   const mixc = (a, b) => a + (b - a) * curl;
-  // Thumb: out to the side when open, wrapped across the front of the fingers in a fist
-  const lm = [pt(0, 0), pt(0.25, -0.3), pt(mixc(0.5, 0.52), mixc(-0.62, -0.55), 0.1 * curl), pt(mixc(0.74, 0.82), mixc(-0.84, -0.38), 0.3 * curl), pt(mixc(0.94, 0.9), mixc(-0.98, -0.05), 0.4 * curl)];
+  // Thumb: out to the side when open; in a fist its first bone comes forward of the palm and the other
+  // two lie across the front of the curled fingers. Its bones are in the atlas hand's proportions, as
+  // the fingers' are: given shorter, the rig made up the length in depth and then, to keep the joints
+  // in range, bent the thumb the other way, so in a fist seen edge on it stuck straight out.
+  const lm = [pt(0, 0), pt(0.25, -0.3)];
+  {
+    const open = [[0.62, -0.78, 0], [0.7, -0.71, 0], [0.75, -0.66, 0]];
+    const shut = [[0.72, -0.45, 0.53], [0.5, 0.4, 0.77], [0.1, 0.92, 0.38]];
+    const at = [0.25, -0.3, 0];
+    [0.54, 0.4, 0.29].forEach((seg, k) => {
+      const way = open[k].map((v, a) => mixc(v, shut[k][a]));
+      const l = Math.hypot(...way);
+      way.forEach((v, a) => { at[a] += (v / l) * seg; });
+      lm.push(pt(at[0], at[1], at[2]));
+    });
+  }
   const side = [-0.38, -0.12, 0.12, 0.36];
   // Knuckle heights and finger bones in the atlas hand's proportions (of wrist to middle knuckle). The
   // rig draws each finger bone at the atlas's length on the line of sight through its landmark, so
@@ -372,15 +386,17 @@ function pistolSquat(t) {
   const lean = 0.7 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
   // The neck. The rig tips the chest about 1.4 times as far as the line from hips to shoulders (the
-  // lower back takes up the rest), 56 degrees at the bottom, and someone squatting keeps their head up
-  // and looks ahead. So the neck leaves the chest bent back from it (0.9 of the lean, 36 degrees from
-  // upright) and the head is held back further (it nods 0.45 of the lean). The face's middle is not
-  // on the neck's line: it is above the skull's base, and goes round with the head's nod, so the neck
-  // and the head are placed one after the other. (Put on one line from the shoulders, a nodding head
-  // had its skull base pushed down the neck: 82 mm of a 101 mm neck, the chin on the breastbone.)
-  const nod = 0.45 * lean;
-  const skull = add(chest, { x: 0, y: -Math.cos(lean * 0.9), z: Math.sin(lean * 0.9) }, NECK * 0.58);
-  const head = add(skull, { x: 0, y: -Math.cos(nod), z: Math.sin(nod) }, NECK * 0.42);
+  // lower back takes up the rest), 56 degrees at the bottom. The head goes forward with the chest and
+  // is lifted a little to look ahead, each joint within what a neck does: the neck's base goes round
+  // with the chest (it is 37 above the shoulders' middle), the neck leaves it bent back about 14
+  // degrees at the bottom (it leans 0.8 of the lean), and the head is held up a further 23 (it nods
+  // 0.4 of the lean); about 37 degrees of extension in all, of the 60 or so a neck has. The face's
+  // middle, which is what is given, is just above the skull's base and well ahead of it, so it drops
+  // as the head nods.
+  const nod = 0.4 * lean;
+  const neckBase = add(chest, { x: 0, y: -Math.cos(lean * 1.4), z: Math.sin(lean * 1.4) }, 37);
+  const skull = add(neckBase, { x: 0, y: -Math.cos(lean * 0.8), z: Math.sin(lean * 0.8) }, 62);
+  const head = { x: skull.x, y: skull.y - 10 * Math.cos(nod) + 55 * Math.sin(nod), z: skull.z + 10 * Math.sin(nod) };
   set(0, add(head, { x: 0, y: 20, z: 70 }));
   set(7, add(head, { x: 42, y: 0, z: 0 }));
   set(8, add(head, { x: -42, y: 0, z: 0 }));
