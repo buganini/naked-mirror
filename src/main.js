@@ -398,6 +398,8 @@ langSelect.value = savedLang !== null && (savedLang === '' || LANGUAGES[savedLan
 const menuLabels = [...document.querySelectorAll('.menu label')].map((label) => ({ node: label.lastChild, word: label.textContent.trim() }));
 function showMenuWords() {
   for (const { node, word } of menuLabels) node.textContent = ` ${menuWord(word, langSelect.value)}`;
+  // (and the legend's two words)
+  for (const node of document.querySelectorAll('[data-word]')) node.textContent = menuWord(node.dataset.word, langSelect.value);
 }
 showMenuWords();
 langSelect.addEventListener('change', () => {
@@ -489,8 +491,6 @@ stage.addEventListener('click', (e) => {
 // ---------- Controls ----------
 
 $('btnCamera').addEventListener('click', startCamera);
-$('btnCamera2').addEventListener('click', startCamera);
-$('btnDemo2').addEventListener('click', startDemo);
 $('btnFlip').addEventListener('click', () => {
   facing = facing === 'user' ? 'environment' : 'user';
   startCamera();

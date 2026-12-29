@@ -151,6 +151,11 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **Eyes:** how far each is closed is measured on the lids (their gap over the eye's width, against the
   widest that eye has been). The face model's blink and squint scores rise for both eyes when one
   closes, so a wink is told from a squint by the difference between the two lids.
+- **BodyParts3D has the two parts of orbicularis oculi under each other's names.** The mesh it calls the
+  orbital part is the inner one, on the lids (4–19 mm from the eye's middle); the one it calls the
+  palpebral part is the ring outside it (10–25 mm). The build exchanges the two names. Until it did, a
+  blink lit the whole outer ring however the two were driven: on a captured blink the squeeze reading
+  was 0 and the "palpebral" mesh, which is the ring, was the one following the lids.
 - **Blink or squeeze:** orbicularis oculi comes as two parts in the atlas and they are driven apart. The
   palpebral part (in the lids) follows how far the lids are closed: a blink. The orbital part (the ring
   round the socket) only joins in when the eye is squeezed shut, which is read off what that ring does:

@@ -57,6 +57,8 @@ The 3D model is **BodyParts3D**, © The Database Center for Life Science (DBCLS)
 
 The model files are **not in this repository**. `tools/build-models.mjs` downloads the release and derives them; the derived files are a modified form of BodyParts3D and carry the same licence. What the script changes: it keeps the skeletal and muscular parts (organs, vessels, nerves, eyes and gums are left out), thins every mesh by vertex clustering (about 4.4 million triangles down to 1 million), stores positions as 16-bit numbers, works out joint centres from the bones, gives every vertex its skinning weights, and packs the result into `models/anatomy.json` (index, 0.14 MB) and `models/anatomy.bin.zst` (9.7 MB, 5.3 MB after Zstandard at level 19). The browser decompresses it with [compress-utils](https://github.com/dupontcyborg/compress-utils) (its decompress-only zstd build).
 
+One correction is made to the names: BodyParts3D 3.0 has the orbital and palpebral parts of orbicularis oculi under each other's names (its "orbital part" is the inner mesh, on the lids), and the build exchanges them.
+
 ### Joint ranges
 
 BodyParts3D has shapes only: no joints and no ranges of motion. The skeleton tree and its joints are written out in `tools/build-models.mjs`, with the pivots measured from the bones. The ranges below decide which way a finger leans when the picture shows it shorter than it is (see [NOTES.md](NOTES.md)).

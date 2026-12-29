@@ -141,6 +141,7 @@ const MENU_WORDS = {
   'zh-TW': {
     Video: '影像', Bones: '骨骼', Cartilage: '軟骨', Muscles: '肌肉', 'Ligaments & tendons': '韌帶與肌腱', Landmarks: '特徵點',
     'Arms & hands': '手臂與手', Torso: '軀幹', 'Legs & feet': '腿與腳', Face: '臉',
+    contracted: '收縮', stretched: '伸展',
   },
 };
 // A menu word with the second language after it in brackets, as part names are shown

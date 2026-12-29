@@ -172,9 +172,11 @@ export function createRenderer(glCanvas) {
     faceBoxes.eye = {};
     faceBoxes.brow = {};
     for (const side of ['left', 'right']) {
-      const lid = boxOf(`palpebral part of ${side} orbicularis oculi`);
-      const ring = boxOf(`orbital part of ${side} orbicularis oculi`);
-      // the lids' edges outline the opening in the middle of the palpebral part
+      // (named for where the landmarks are laid, not for the part: the lid landmarks go over the middle of
+      // the outer ring, the brow's along the upper edge of the inner part)
+      const lid = boxOf(`orbital part of ${side} orbicularis oculi`);
+      const ring = boxOf(`palpebral part of ${side} orbicularis oculi`);
+      // the lids' edges outline the opening in the middle of the muscle
       if (lid) faceBoxes.eye[side] = { centre: [lid.centre[0], lid.lo[1], lid.centre[2]], size: [lid.size[0] * 0.7, null, lid.size[2] * 0.4] };
       // the brow runs along the upper edge of the ring round the eye
       if (ring) faceBoxes.brow[side] = { centre: [ring.centre[0], ring.lo[1], ring.hi[2] - ring.size[2] * 0.12], size: [ring.size[0] * 0.85, null, null] };

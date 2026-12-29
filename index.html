@@ -48,9 +48,7 @@
     <div id="tooltip" class="tooltip" hidden></div>
 
     <footer class="controls">
-      <button id="btnCamera2">Camera</button>
       <button id="btnFlip">Flip camera</button>
-      <button id="btnDemo2">Demo</button>
       <button id="btnFront" hidden title="Turn the view back to the camera's">Front view</button>
       <button id="btnPause" aria-pressed="false" title="Freeze the picture (Space)">Pause</button>
       <button id="btnCopy" title="Copy this frame's landmarks (numbers only, no picture) to the clipboard, for a bug report">Copy frame</button>
@@ -78,7 +76,7 @@
       <button id="btnAlpha" title="Cycle muscle opacity (shortcut: M)">Muscle 65%</button>
       <label class="slider"><input type="range" id="optAlpha" min="10" max="100" value="65" aria-label="Muscle opacity"></label>
       <span id="selection" class="selection" hidden></span>
-      <span class="legend" title="Muscle colour shows its state"><i class="sw contracted"></i>contracted <i class="sw stretched"></i>stretched</span>
+      <span class="legend" title="Muscle colour shows its state"><i class="sw contracted"></i><span data-word="contracted">contracted</span> <i class="sw stretched"></i><span data-word="stretched">stretched</span></span>
     </footer>
   </main>
   <script type="module" src="src/main.js?v=__VERSION__"></script>

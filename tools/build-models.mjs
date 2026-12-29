@@ -86,9 +86,14 @@ function meshesUnder(rootName) {
 const skeletal = meshesUnder('skeletal system');
 const muscular = meshesUnder('muscular system');
 const SKIP = /eyeball|gingiva|bony nasal cavity/;
+// BodyParts3D 3.0 has the two parts of orbicularis oculi under each other's names: the mesh it calls the
+// orbital part is the inner one, on the lids (4–19 mm from the eye's middle), and the one it calls the
+// palpebral part is the ring outside it (10–25 mm). Anatomically the palpebral part is in the lids and
+// the orbital part surrounds the socket, so the two names are exchanged here.
+const RENAME = (name) => (/orbicularis oculi/.test(name) ? name.replace(/^(orbital|palpebral) part/, (_, part) => (part === 'orbital' ? 'palpebral part' : 'orbital part')) : name);
 const selected = [];
 for (const id of available) {
-  const name = nameOf.get(id) ?? id;
+  const name = RENAME(nameOf.get(id) ?? id);
   if (SKIP.test(name)) continue;
   let kind = null;
   if (/tooth/.test(name)) kind = 'tooth';
