@@ -1119,3 +1119,13 @@ the thigh by the shortest turn from straight down (no twist); for a hanging leg 
 Largest turn of a thigh between frames with the straight leg: 2.5 degrees. The old and new rig run
 on the 25 stored camera frames give identical matrices (`.cache/frames/tools/rigdiff.mjs`, which
 needs a copy of the old `rig.js` beside the new).
+
+### Pistol squat: the free foot went under the floor on the way down
+
+The free leg rose in step with the squat's depth, and the hips come down faster than that clears:
+the foot was up to 30 px under the floor at 1.4 s (and again on the way up). Now the leg is lifted
+first, half a radian during the weight shift, as people do it, and whenever the foot would still be
+within 10 px of the floor the leg is swung further until it is not. Lowest point of the free foot
+through the rep: 12 px above the floor or more once the weight is over. Check:
+`.cache/frames/tools/floor.mjs`. Also: a View drop-down (Front, Left side, Right side; "Custom" after
+a drag) replaces the Front view button, and `?motion=` in the address picks the demo's motion.

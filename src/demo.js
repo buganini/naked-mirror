@@ -407,17 +407,27 @@ function pistolSquat(t) {
       // The free leg: swung up in front until it is level, the knee a little bent the way a knee bends
       // (so that the rig is never left to guess which way the thigh faces); the foot comes off the
       // ground at once and the toes point up at the end
-      const swing = 1.45 * deep + 0.12 * over; // with the trunk's lean, about 115° at the hip: what a straight leg allows
       const bend = 0.03 * over; // all but straight
-      const thigh = norm({ x: side * 0.04, y: Math.cos(swing + bend), z: Math.sin(swing + bend) });
-      const shank = norm({ x: side * 0.04, y: Math.cos(swing - bend), z: Math.sin(swing - bend) });
-      const K = add(Hp, thigh, BODY.thigh);
-      const A = add(K, shank, BODY.shank);
-      const sole = { x: 0, y: -Math.sin(swing - bend), z: Math.cos(swing - bend) }; // the way the toes point
-      set(knee, K);
-      set(ankle, A);
-      set(heel, add(add(A, shank, 26), sole, -36));
-      set(toe, add(add(A, shank, 39), sole, 96));
+      const leg = (swing) => {
+        const thigh = norm({ x: side * 0.04, y: Math.cos(swing + bend), z: Math.sin(swing + bend) });
+        const shank = norm({ x: side * 0.04, y: Math.cos(swing - bend), z: Math.sin(swing - bend) });
+        const K = add(Hp, thigh, BODY.thigh);
+        const A = add(K, shank, BODY.shank);
+        const sole = { x: 0, y: -Math.sin(swing - bend), z: Math.cos(swing - bend) }; // the way the toes point
+        return { K, A, heel: add(add(A, shank, 26), sole, -36), toe: add(add(A, shank, 39), sole, 96) };
+      };
+      // As far up as the squat's depth asks (with the trunk's lean, about 115° at the hip: what a
+      // straight leg allows), and further whenever that would leave the foot in the floor: the hips come
+      // down faster than an evenly rising leg clears it, so the leg leads.
+      // The leg is lifted first, half a radian while the weight shifts, as people do it, and the rest
+      // of the way as the hips go down.
+      let swing = 0.5 * over + 0.95 * deep;
+      let free = leg(swing);
+      while (Math.max(free.heel.y, free.toe.y) > 39 - 10 * over && swing < 1.7) free = leg((swing += 0.01));
+      set(knee, free.K);
+      set(ankle, free.A);
+      set(heel, free.heel);
+      set(toe, free.toe);
     }
   }
 
