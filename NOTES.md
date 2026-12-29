@@ -871,3 +871,14 @@ The bar — two slow turns, then three a half-beat apart and a hold, mirrored fo
 a guess at the "part speeds up": no shot is long enough to show a bar. Looked at as sixteen stills a
 quarter-beat apart; the gestures (flick, hands up, arms wide) are gone from the demo.
 
+That version, by the user: better, still wrong — too fast, and the arm thrown out straight and the
+finger snap were missing. Two more shots read frame by frame. 82.4–84.1: the body stays turned one way
+for two beats and more while the arm on that side goes out straight and low at 82.4 and again at 82.9
+(a beat apart) and is drawn back with the hand by the chest in between; then both open hands go up. 60.7–61.9: both arms out straight and low for about a beat,
+then the hands together at the waist for about a beat. So the phrase is now eight beats in half-beat
+slots: two beats turned to a side with that arm thrown out on each beat, the same the other way, both
+arms wide then gathered, and one single-beat turn to each side with the fists at the waist. The
+half-beat turns and the fists bobbing at twice the beat (the guess) are gone. The "snap" is the arm
+going out with the hand opening; the synthesized hand has one number for how closed it is, so no
+thumb meets a finger. Looked at as sixteen stills half a beat apart.
+

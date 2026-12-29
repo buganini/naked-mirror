@@ -105,13 +105,15 @@ function synthFace(t, shift, drop = 0) {
   return { face: lm, blend };
 }
 
-// The demo figure does the full-body move from the "Never Gonna Give You Up" video, as its one-second
-// shots of the whole singer show it (68.0–69.1 s read frame by frame): the body turns a good way to one
-// side and stays there, then goes over quickly to the other, the weight going with it onto a bent knee;
-// the elbows stay tucked in with the forearms forward, so the fists ride round at the waist with the
-// turn, bobbing in turn at twice the beat. Two slow turns and then three quick ones make a bar. The pose
-// is built in 3D (x right, y down, z toward the camera, in pixels of the demo frame) and then flattened
-// the way a camera would see it, so the depths agree with the picture.
+// The demo figure does what the singer does in the full-body shots of the "Never Gonna Give You Up"
+// video, read frame by frame (60.7–61.9, 68.0–69.1 and 82.4–84.1 s), as an eight-beat phrase:
+//  - two beats turned to one side, the arm on that side thrown out straight and low with a snap of the
+//    fingers on each beat and drawn back in between; then the same to the other side;
+//  - facing front, both arms out straight and low for a beat, then the hands gathered at the waist;
+//  - a turn to each side, a beat apiece, elbows in and fists at the waist.
+// The weight goes with the turn onto a bent knee. The pose is built in 3D (x right, y down, z toward the
+// camera, in pixels of the demo frame) and then flattened the way a camera would see it, so the depths
+// agree with the picture.
 const LEN = { upperArm: 160, forearm: 132, thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96 };
 
 export function demoFrame(t) {
@@ -127,18 +129,39 @@ export function demoFrame(t) {
 
   const BEAT = 0.53; // about 113 beats per minute
   const b = t / BEAT;
-  // Which side the body is turned to, −1 to +1 (+1: toward the figure's left, image right). Eight beats:
-  // a side on each of the first two, then three changes half a beat apart and a hold, and the same again
-  // the other way round. Each change takes a third of a beat (a quarter for the quick ones) and is held.
-  const TURNS = [[0, 1, 0.34], [1, -1, 0.34], [2, 1, 0.25], [2.5, -1, 0.25], [3, 1, 0.25], [4, -1, 0.34], [5, 1, 0.34], [6, -1, 0.25], [6.5, 1, 0.25], [7, -1, 0.25]];
+  // Arm poses, in the body's own terms: which way the upper arm and the forearm point (out from the
+  // body, down, forward) and how far the hand is closed
+  const POSES = {
+    tuck: { upper: [0.22, 1, 0.02], fore: [-0.2, -0.12, 0.95], curl: 1 }, // elbow in, fist at the waist
+    out: { upper: [0.75, 0.62, 0.2], fore: [0.8, 0.5, 0.3], curl: 0.25 }, // thrown out straight and low: the snap
+    back: { upper: [0.3, 1, 0.1], fore: [0.1, -0.6, 0.75], curl: 0.75 }, // drawn back in, hand by the chest
+    wide: { upper: [0.75, 0.62, 0.2], fore: [0.8, 0.5, 0.3], curl: 0 }, // out straight, hand open
+    gather: { upper: [0.2, 1, 0.1], fore: [-0.5, -0.05, 0.85], curl: 0.9 }, // hands together in front
+  };
+  // The phrase in half-beats: which way the body is turned (+1: toward the figure's left, image right)
+  // and the pose each arm is in when the half-beat starts
+  const TURN = [-1, -1, -1, -1, 1, 1, 1, 1, 0, 0, 0, 0, -1, -1, 1, 1];
+  const ARMS = {
+    right: ['out', 'back', 'out', 'back', 'tuck', 'tuck', 'tuck', 'tuck', 'wide', 'wide', 'gather', 'gather', 'tuck', 'tuck', 'tuck', 'tuck'],
+    left: ['tuck', 'tuck', 'tuck', 'tuck', 'out', 'back', 'out', 'back', 'wide', 'wide', 'gather', 'gather', 'tuck', 'tuck', 'tuck', 'tuck'],
+  };
+  // Each is held, then gone over to the next in the last part of the half-beat, to land on it
+  const slot = (at) => {
+    const half = at * 2;
+    const n = Math.floor(half);
+    return [((n % 16) + 16) % 16, (((n + 1) % 16) + 16) % 16, half - n];
+  };
+  const ease = (v) => v * v * (3 - 2 * v);
   const turnedAt = (at) => {
-    const m = ((at % 8) + 8) % 8;
-    let n = TURNS.length - 1;
-    while (TURNS[n][0] > m) n--;
-    const [since, to, takes] = TURNS[n];
-    const from = TURNS[(n + TURNS.length - 1) % TURNS.length][1];
-    const moved = Math.min(1, (m - since) / takes);
-    return from + (to - from) * moved * moved * (3 - 2 * moved);
+    const [from, to, part] = slot(at);
+    return TURN[from] + (TURN[to] - TURN[from]) * ease(Math.max(0, (part - 0.2) / 0.8));
+  };
+  const armAt = (side) => {
+    const [from, to, part] = slot(b);
+    const [a, c] = [POSES[ARMS[side][from]], POSES[ARMS[side][to]]];
+    const moved = ease(Math.max(0, (part - 0.45) / 0.55));
+    const mix = (p, q) => p + (q - p) * moved;
+    return { upper: a.upper.map((v, n) => mix(v, c.upper[n])), fore: a.fore.map((v, n) => mix(v, c.fore[n])), curl: mix(a.curl, c.curl) };
   };
   const sway = turnedAt(b);
   const bounce = (1 - Math.cos(2 * Math.PI * b)) / 2; // dips once per beat
@@ -179,25 +202,22 @@ export function demoFrame(t) {
     set(toe, add({ x: A.x, y: A.y + 36 + 4 * free, z: A.z }, footDir, 96));
   }
 
-  // Arms: elbows in at the ribs, forearms forward and a little across, all of it turning with the chest.
-  // The fists bob in turn, twice to the beat.
+  // Arms: each in the pose the phrase has it in, turning with the chest
   for (const side of ['left', 'right']) {
     const [s, e, w] = side === 'left' ? [11, 13, 15] : [12, 14, 16];
     const dir = side === 'left' ? 1 : -1;
-    const bob = Math.sin(4 * Math.PI * b) * dir;
+    const { upper, fore, curl } = armAt(side);
     const S = add({ x: chest.x, y: chest.y - dir * tilt, z: 0 }, turned({ x: dir * LEN.shoulders / 2, y: 0, z: 0 }, turn));
-    // the arm on the side turned to opens out a little, the other comes across the belly
-    const lead = dir * sway;
-    const E = add(S, norm(turned({ x: dir * (0.22 + 0.1 * lead), y: 1, z: 0.02 }, turn)), LEN.upperArm);
-    const fd = norm(turned({ x: dir * (-0.2 + 0.25 * lead), y: -0.12 - 0.16 * bob - 0.06 * bounce, z: 0.95 }, turn));
+    const E = add(S, norm(turned({ x: dir * upper[0], y: upper[1], z: upper[2] }, turn)), LEN.upperArm);
+    const fd = norm(turned({ x: dir * fore[0], y: fore[1] - 0.05 * bounce, z: fore[2] }, turn));
     const Wr = add(E, fd, LEN.forearm);
     set(s, S);
     set(e, E);
     set(w, Wr);
-    // Fist: knuckles forward, thumb side up, the palm facing the body's midline
+    // The hand: thumb side up, the palm toward the body's midline (toward the ground with the arm out)
     const down = fd.y; // the part of "down" along the forearm, taken out to leave the little-finger side
     const across = norm({ x: -fd.x * down, y: 1 - fd.y * down, z: -fd.z * down });
-    const hand = synthHand(Wr, fd, across, 46, 1);
+    const hand = synthHand(Wr, fd, across, 46, curl);
     hands.push(hand.map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - Wr.z) / W })));
   }
 
