@@ -129,6 +129,7 @@ export function createRig(meta) {
     const points = new Float32Array(FACE_CONTROLS.length * 3);
     const moves = new Float32Array(FACE_CONTROLS.length * 3);
     const groups = [];
+    const marks = []; // which landmark each one is
     // A neutral face is learnt quickly while nothing is going on in it, and very slowly otherwise
     let busy = open > 0.04 ? 1 : 0;
     if (blend) for (const [name, score] of Object.entries(blend)) if (!/^eyeLook|^_neutral|^jaw/.test(name)) busy = Math.max(busy, score / 0.2);
@@ -153,9 +154,10 @@ export function createRig(meta) {
       points.set(home, count * 3);
       moves.set(move, count * 3);
       groups.push(group);
+      marks.push(index);
       count++;
     }
-    return { count, points, moves, groups };
+    return { count, points, moves, groups, marks };
   }
   const atlasForward = [0, -1, 0];
   const atlasLeft = [1, 0, 0];
@@ -977,6 +979,31 @@ export function createRig(meta) {
               for (let a = 0; a < 3; a++) field.moves[c * 3 + a] *= 1 - apart;
             }
           }
+        }
+      }
+      // Squeezing an eye shut is more than a blink: the ring of muscle round the eye socket (the orbital
+      // part of orbicularis oculi) joins in, drawing the brow down and the cheek up toward the eye, while
+      // a blink is the lids' part alone. So a squeeze is read off the brow and the cheek: how far they
+      // have closed on the eye from where they rest (millimetres on the skull), with the face model's
+      // squint score as a second opinion, and only as far as the eye is closed at all.
+      if (out.faceField) {
+        const field = out.faceField;
+        for (const [eye, cheek] of [['Right', 50], ['Left', 280]]) {
+          const shut = out.angles[`eye${eye}`];
+          if (shut == null) continue;
+          let drop = 0;
+          let brows = 0;
+          let rise = 0;
+          for (let c = 0; c < field.count; c++) {
+            if (field.groups[c] === `brow${eye}`) {
+              drop -= field.moves[c * 3 + 2];
+              brows++;
+            } else if (field.marks[c] === cheek) rise = field.moves[c * 3 + 2];
+          }
+          const closing = Math.max(brows ? drop / brows : 0, 0) + Math.max(rise, 0);
+          const seen = clamp((closing - 1.5) / 4, 0, 1);
+          const scored = clamp(((blend?.[`eyeSquint${eye}`] ?? 0) - 0.3) / 0.4, 0, 1);
+          out.angles[`squeeze${eye}`] = Math.max(seen, scored) * clamp((shut - 0.3) / 0.4, 0, 1);
         }
       }
       out.angles.jaw = open;

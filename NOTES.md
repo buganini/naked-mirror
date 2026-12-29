@@ -151,6 +151,14 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **Eyes:** how far each is closed is measured on the lids (their gap over the eye's width, against the
   widest that eye has been). The face model's blink and squint scores rise for both eyes when one
   closes, so a wink is told from a squint by the difference between the two lids.
+- **Blink or squeeze:** orbicularis oculi comes as two parts in the atlas and they are driven apart. The
+  palpebral part (in the lids) follows how far the lids are closed: a blink. The orbital part (the ring
+  round the socket) only joins in when the eye is squeezed shut, which is read off what that ring does:
+  how far the brow has come down and the cheek up toward the eye from where they rest (1.5 mm starts it,
+  5.5 mm is all of it), or the face model's squint score (0.3 to 0.7), and only as far as the lids are
+  closed. Checked on made-up frames only (a neutral face with the lids, brow and cheek landmarks moved):
+  blink and wink leave the ring at 0, a squeeze takes it to 1, a lowered brow with open eyes leaves it at 0.
+  The thresholds have not been tried on a camera.
 - The model is bone and muscle with no fat or skin: its face is narrower than the real one and teeth
   show through thin lip muscle. That is not a fitting error.
 

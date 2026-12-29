@@ -41,6 +41,8 @@ const RULES = [
   [/depressor anguli oris/, (a, b, r, s) => (b[`mouthFrown${s}`] ?? 0) * 1.5 - (b[`mouthSmile${s}`] ?? 0) * 0.6],
   // the lids' own measurement (see the rig) when there is one: the face model's blink and squint scores
   // rise for both eyes when only one is closed
+  // …and the ring round the socket only joins in when the eye is squeezed shut; a blink is the lids' part alone
+  [/orbital part.*orbicularis oculi/, (a, b, r, s) => r[`squeeze${s}`] ?? (b[`eyeSquint${s}`] ?? 0)],
   [/orbicularis oculi/, (a, b, r, s) => r[`eye${s}`] ?? Math.max(b[`eyeBlink${s}`] ?? 0, b[`eyeSquint${s}`] ?? 0)],
   [/orbicularis oris/, (a, b) => Math.max(b.mouthPucker ?? 0, b.mouthFunnel ?? 0) - (b.jawOpen ?? 0) * 0.6],
   [/frontal|occipitofrontalis/, (a, b, r, s) => Math.max(b.browInnerUp ?? 0, b[`browOuterUp${s}`] ?? 0)],
