@@ -87,7 +87,6 @@ const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['litt
 // How far a finger's joints bend, by the joint's name in the skeleton tree: back toward the back of the
 // hand, and closed toward the palm, in degrees. The figures are the AAOS's normal ranges (Joint Motion:
 // Method of Measuring and Recording, 1965) as commonly quoted; the original was not checked.
-const ELBOW_SURE = 0.65; // how sure the pose model must be of an elbow for its arm to be drawn
 const range = (back, closed) => [(-back * Math.PI) / 180, (closed * Math.PI) / 180];
 const FLEX = { metacarpophalangeal: range(45, 90), 'proximal interphalangeal': range(0, 100), 'distal interphalangeal': range(10, 90) };
 // The thumb's: it closes across the palm, toward the little finger. Its first joint (a saddle at the
@@ -692,27 +691,36 @@ export function createRig(meta) {
         put(`${side} shoulder girdle`, segmentMatrix(frame(sub(j.shoulder, j.collar), [0, 0, 1]), j.collar, frame(sub(S, from), chestUp), from, along, k));
       }
 
-      // Arm. Only one the pose model is sure of: for an arm out of the picture it still gives an elbow
-      // and a wrist, guessed, and marks them down — though not always below a half (a guessed elbow has
-      // read 0.57, where every elbow really in view read 0.84 or more). An arm drawn on such a guess is
-      // raised beside the head or thrown across the body, so past the elbow nothing is drawn at all, and
-      // the upper arm stays at the side where the shoulder's muscles need it.
-      const sureOfElbow = (pose[idx('elbow')].visibility ?? 1) > ELBOW_SURE;
+      // Arm. What is drawn is an arm that is in the picture, whole:
+      // - the elbow seen: the arm is solved. Past the elbow it is drawn only if the wrist is seen too
+      //   (left to hang rigidly from the upper arm, the forearm and hand pointed wherever that took them);
+      // - the elbow not seen: the arm is not in the picture and none of it is drawn (`unseen`, which hides
+      //   only the parts that belong to these segments, so the chest's muscles that run onto the arm
+      //   stay) — unless the hand model finds its hand, which is then given an arm (see the hands below).
+      // One guess is told apart: the elbow only just seen (under 0.8) and the wrist placed inside the
+      // picture yet not seen there, with no hand found. An arm that was there would show its wrist; this is
+      // the pose model filling in an arm that is out of the picture (drawn, it was raised beside the head).
+      // A wrist that is off the edge, or an elbow seen well, is an arm whose hand is simply out of sight.
+      const guessed = (pose[idx('elbow')].visibility ?? 1) < 0.8 && !seen(idx('wrist')) && inFrame(idx('wrist')) && !handOf[side]?.hand;
+      const elbowSeen = seen(idx('elbow')) && !guessed;
       const below = [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`, ...handParts(side)];
-      if (!sureOfElbow || !seen(idx('wrist'))) {
-        out.hidden ??= new Set();
-        for (const name of below) out.hidden.add(name);
-      }
       // A hand the edge of the picture cuts off is not taken from the hand model. It draws the part it
       // cannot see, stretched: on two frames the palm came out nearly as long as the forearm and the wrist
       // 75 px from where the pose model, which had it right, put it, so the forearm was foreshortened
       // toward the camera and turned to meet a hand that was not there. Where there is an arm to carry
       // it, such a hand is drawn from the pose model's own wrist and knuckles, fingers at rest.
-      if (sureOfElbow && seen(idx('wrist')) && handOf[side]?.hand && handCut(handOf[side].hand)) {
+      if (elbowSeen && seen(idx('wrist')) && handOf[side]?.hand && handCut(handOf[side].hand)) {
         armed.add(handOf[side].hand);
         delete handOf[side];
       }
-      if (sureOfElbow) {
+      if (!elbowSeen) {
+        out.unseen ??= new Set();
+        for (const name of [`${side} upper arm`, ...below]) out.unseen.add(name);
+      } else if (!seen(idx('wrist'))) {
+        out.hidden ??= new Set();
+        for (const name of below) out.hidden.add(name);
+      }
+      if (elbowSeen) {
         const E0 = U(idx('elbow'));
         const hasWrist = seen(idx('wrist'));
         let W0 = hasWrist ? U(idx('wrist')) : null;
@@ -1149,8 +1157,42 @@ export function createRig(meta) {
       if (!side || get(`${side} hand`)) return;
       if (!freeHand(out, hand, side)) return;
       out.hidden ??= new Set();
-      for (const name of handParts(side)) out.hidden.delete(name);
-      for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) out.hidden.add(name);
+      for (const name of handParts(side)) {
+        out.hidden.delete(name);
+        out.unseen?.delete(name);
+      }
+      const arm = [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`];
+      // With the body in view the hand is somebody's, and a hand has an arm: a hand floating by a
+      // shoulder, or a hand and an upper arm with nothing between them, is not a picture of anyone. The
+      // elbow is nowhere to be seen (or the arm would have carried this hand), so it is put where an arm
+      // of this length reaching from the shoulder to this wrist has it — hanging down, a little out and
+      // back — and the upper arm and forearm are drawn to it. The forearm is laid flat to the hand, with
+      // no turn of its own: nothing here says how the turn is shared. Only if the wrist is within reach
+      // of the shoulder; a hand further off than that (someone else's, or its depth is wrong) stays alone.
+      const [S, j] = [side === 'left' ? SL : SR, J[side]];
+      const wrist = apply(get(`${side} hand`), j.wrist);
+      const [upper, fore] = [len(sub(j.elbow, j.shoulder)) * k, len(sub(j.wrist, j.elbow)) * k];
+      const far = len(sub(wrist, S));
+      if (pose && seen(POSE[side === 'left' ? 'shoulderL' : 'shoulderR']) && far < (upper + fore) * 1.15 && far > Math.abs(upper - fore) * 0.85) {
+        const reach = clamp(far, Math.abs(upper - fore) + 1, upper + fore - 1);
+        const way = unit(sub(wrist, S));
+        const along = (upper * upper - fore * fore + reach * reach) / (2 * reach);
+        const down = [Math.sign(S[0] - shoulders[0]) * 0.4, -1, -0.3];
+        const aside = sub(down, mul(way, dot(down, way)));
+        const off = Math.sqrt(Math.max(0, upper * upper - along * along));
+        const elbow = smooth(`${side}reach`, add(add(S, mul(way, along)), len(aside) > 1e-6 ? mul(unit(aside), off) : [0, 0, 0]));
+        const span = (name, atlasA, atlasB, atlasRef, from, to, ref) => put(name, segmentMatrix(frame(sub(atlasB, atlasA), atlasRef), atlasA, frame(sub(to, from), ref), from, len(sub(to, from)) / len(sub(atlasB, atlasA)), k));
+        span(`${side} upper arm`, j.shoulder, j.elbow, [0, -1, 0], S, elbow, across(sub(wrist, elbow), sub(elbow, S), [0, 0, 1]));
+        const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
+        const knuckles = sub(apply(get(`${side} hand`), j.indexKnuckle), apply(get(`${side} hand`), j.pinkyKnuckle));
+        for (const name of arm) span(name, j.elbow, j.wrist, atlasKnuckles, elbow, wrist, knuckles);
+        for (const name of [`${side} upper arm`, ...arm]) {
+          out.hidden.delete(name);
+          out.unseen?.delete(name);
+        }
+        return;
+      }
+      for (const name of arm) out.hidden.add(name);
     });
     // A hand the camera sees over the face is in front of the face: nothing here knows its depth well
     // enough to be trusted over that. Where a hand overlaps the face in the picture and would be drawn

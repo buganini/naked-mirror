@@ -53,7 +53,8 @@ function options() {
     muscleAlpha: $('optAlpha').value / 100,
     // horizontal angle of view of the lens (a typical webcam's; the body's distance makes up for most of
     // a wrong guess); the demo's figure is drawn without perspective
-    fov: mode === 'camera' ? 60 : 3,
+    // (a captured frame is replayed through the lens that took it, not the demo's)
+    fov: mode === 'camera' ? 60 : (shown?.fov ?? 3),
     hovered: hovered?.id,
     selected: selected?.id,
   };
@@ -392,7 +393,7 @@ function draw(input, now) {
 let shown = null;
 window.__show = (captured, blend = {}) => {
   const points = (list) => list?.map(([x, y, z, visibility]) => ({ x, y, z, visibility })) ?? null;
-  shown = captured && { pose: points(captured.pose), world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend };
+  shown = captured && { pose: points(captured.pose), world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
   if (captured?.size) setStageSize(...captured.size);
 };
 

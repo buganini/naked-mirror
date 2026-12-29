@@ -313,11 +313,21 @@ other arm frames unchanged.
 Three more cases from frames of an arm held out to the side, each of which had the forearm's muscles
 wrung round the bones:
 
-- **An arm out of the picture.** The pose model still gives it an elbow and a wrist, marked down but not
-  always below a half: a guessed elbow read 0.57, every elbow really in view 0.84 or more. Drawn, it was an
-  arm raised beside the head. An arm is now solved only when its elbow reads over 0.65 (`ELBOW_SURE`), and
-  everything past the elbow is hidden unless both the elbow and the wrist are sure. The upper arm stays,
-  hanging from the shoulder, because the chest's and shoulder's muscles run onto it.
+- **An arm out of the picture** is not drawn, and an arm that is drawn is whole. The elbow counts as seen
+  at 0.5, as it always did (a blanket 0.65 was tried and taken back: it was not the question).
+  - Elbow seen: the arm is solved; past the elbow it is drawn only if the wrist is seen too.
+  - Elbow not seen: none of the arm is drawn. `out.unseen` lists its segments, and the scene hides only
+    the parts whose main segment is one of them, so the chest's muscles that run onto the arm stay
+    (`hidden` takes every part that touches a segment, which would strip the chest).
+  - One guess is told apart: an elbow under 0.8 whose wrist is placed inside the picture yet not seen
+    there, with no hand found. That is the pose model filling in an arm (drawn, it was raised beside
+    the head: elbow 0.57, wrist 0.44). A wrist off the edge, or an elbow seen well, is left alone.
+  - A hand found with no elbow seen gets an arm rather than floating, or sitting beside an upper arm
+    with nothing between: the elbow is put where an arm of this length reaching from the shoulder to
+    that wrist has it (hanging down, a little out and back), if the wrist is within 1.15 arm lengths.
+    The hand itself is still drawn by the free-hand path, which lands its fingertips on their
+    landmarks (0 px on the finger-on-the-nose frame; through the arm path it was 15-17). The forearm
+    is laid flat to the hand, with no turn of its own.
 - **A hand the edge of the picture cuts off** (more than two of its landmarks outside). The hand model
   draws the part it cannot see, stretched: the palm came out nearly as long as the forearm and the wrist
   75 px from where the pose model had it. The forearm, ending at that wrist, was foreshortened to 0.72 of
@@ -337,6 +347,10 @@ read when the elbow is under 20° (fading out by 50°), and the forearm solved a
 (`angles['<side> upper arm roll']`).
 
 Copy frame now carries `build`, the deploy's commit, so a pasted frame says which version drew it.
+
+`__show(frame)` replays a captured frame through the lens that took it (its `fov`). It used the demo's
+3° lens, under which none of the depth-from-size logic runs and a hand with no arm was not drawn at all,
+so what it showed was not what the camera page shows.
 
 ## Checking against real frames
 

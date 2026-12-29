@@ -283,8 +283,9 @@ export function createRenderer(glCanvas) {
     }
     placedField = solved?.faceField ? registerField(solved.faceField, faceBoxes) : null;
     for (const item of meshes) {
-      // (`hidden`: segments the rig has nothing to hang on this frame, as when only a hand is in view)
-      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !(solved.hidden && item.hangsOn.some((name) => solved.hidden.has(name)));
+      // (`hidden`: segments the rig has nothing to hang on this frame, as when only a hand is in view;
+      // `unseen`: segments not in the picture, which take only their own parts with them)
+      const shown = solved?.centre && opts[LAYER[item.kind]] && opts.regions[item.part.region] && !(solved.hidden && item.hangsOn.some((name) => solved.hidden.has(name))) && !solved.unseen?.has(item.mainSegment);
       item.mesh.visible = !!shown;
       if (!shown) continue;
       const m = item.material;
