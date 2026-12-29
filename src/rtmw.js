@@ -28,6 +28,9 @@ export const RTMW_MODELS = [
   // A 2D model: 17 points on the body and no depth at all. The depth is worked out from bone lengths
   // (see `byRules` below), which takes any model that gives the 17 COCO points.
   ['movenet-thunder#rules', 'MoveNet Thunder + bone-length depth (13 MB)'],
+  // Another 2D model, slower and better at finding a joint. Its file is not published anywhere this page
+  // can load it from, so it needs a copy in .cache/rtmo/pkg/.
+  ['rtmo-s#rules', 'RTMO-s + bone-length depth (40 MB)'],
 ];
 
 const [IN_W, IN_H] = [288, 384];
@@ -148,6 +151,60 @@ async function moveNet(file) {
   return { size: [side, side], nobody: 0.3, run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
 }
 
+// RTMO-s (OpenMMLab, Apache-2.0): a 2D model that finds every person in a 640×640 picture in one pass,
+// 17 COCO points each. It runs in the page with ONNX Runtime Web from .cache/rtmo/pkg/end2end.onnx (the
+// export in OpenMMLab's own download: blue-green-red, 0–255, outputs `dets` 1×N×5 and `keypoints`
+// 1×N×17×3). The person it is surest of is taken.
+async function rtmo() {
+  const ort = await import(`${ORT_BASE}ort.webgpu.min.mjs`);
+  ort.env.wasm.wasmPaths = ORT_BASE;
+  const side = 640;
+  let session = null;
+  let provider = '';
+  let failure = null;
+  for (const name of params.get('ep') ? [params.get('ep')] : ['webgpu', 'wasm']) {
+    try {
+      session = await ort.InferenceSession.create('.cache/rtmo/pkg/end2end.onnx', { executionProviders: [name], graphOptimizationLevel: 'all' });
+      provider = name;
+      break;
+    } catch (error) {
+      console.warn(`RTMO-s on ${name} failed`, error);
+      failure = error;
+    }
+  }
+  if (!session) throw failure;
+  const plane = side * side;
+  const input = new Float32Array(3 * plane);
+  const run = async (pixels) => {
+    for (let i = 0; i < plane; i++) {
+      input[i] = pixels[i * 4 + 2];
+      input[plane + i] = pixels[i * 4 + 1];
+      input[2 * plane + i] = pixels[i * 4];
+    }
+    const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, side, side]) });
+    const { dets, keypoints } = result;
+    const k = new Float32Array(399);
+    const scores = new Float32Array(133);
+    let best = -1;
+    for (let n = 0; n < dets.dims[1]; n++) if (best < 0 || dets.data[n * 5 + 4] > dets.data[best * 5 + 4]) best = n;
+    if (best < 0 || dets.data[best * 5 + 4] < 0.3) return { k, scores }; // nobody it is sure of
+    const put = (to, from) => {
+      k[to * 3] = keypoints.data[(best * 17 + from) * 3];
+      k[to * 3 + 1] = keypoints.data[(best * 17 + from) * 3 + 1];
+      scores[to] = keypoints.data[(best * 17 + from) * 3 + 2];
+    };
+    for (let i = 0; i < 17; i++) put(i, i);
+    for (const [to, from] of [[FACE + 42, 1], [FACE + 45, 1], [FACE + 39, 2], [FACE + 36, 2]]) put(to, from);
+    return { k, scores };
+  };
+  await run(new Uint8ClampedArray(plane * 4));
+  // its points score 0.9–1 on a person and 0.1 or less on what is not there
+  // It is shown the whole picture every time, on the grey it was trained with. Shown a crop about the
+  // points of the frame before, as the other models are, the crop drew in on what was found and what was
+  // not found stayed lost: an elbow scoring 0.88 in the whole picture scored 0.00 in the crop.
+  return { size: [side, side], nobody: 0.3, whole: true, fill: 'rgb(114,114,114)', run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
+}
+
 // Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
 const BONE = { upperArm: 0.284, forearm: 0.248, thigh: 0.404, shank: 0.357, shoulders: 0.303, ears: 0.152, trunk: 0.511, palmWide: 0.08, palmLong: 0.095 };
 const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the rig takes it
@@ -155,7 +212,7 @@ const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the r
 export async function createRtmw(choice) {
   const [file, depthBy] = choice.split('#');
   const rules = depthBy === 'rules';
-  const model = file.startsWith('movenet-') ? await moveNet(file) : ((await onServer(file)) ?? (await inBrowser(file)));
+  const model = file === 'rtmo-s' ? await rtmo() : file.startsWith('movenet-') ? await moveNet(file) : ((await onServer(file)) ?? (await inBrowser(file)));
   const [IN_W, IN_H] = model.size ?? [288, 384]; // the crop the model is shown; these stand for the file's own from here on
 
   const crop = document.createElement('canvas');
@@ -303,8 +360,8 @@ export async function createRtmw(choice) {
   }
 
   async function run(source, w, h, picture) {
-    const [bx, by, bw, bh] = box ?? whole(w, h);
-    context.fillStyle = '#000';
+    const [bx, by, bw, bh] = (model.whole ? null : box) ?? whole(w, h);
+    context.fillStyle = model.fill ?? '#000';
     context.fillRect(0, 0, IN_W, IN_H);
     // the box may reach outside the picture; that part stays black
     context.setTransform(IN_W / bw, 0, 0, IN_H / bh, (-bx * IN_W) / bw, (-by * IN_H) / bh);

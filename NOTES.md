@@ -635,6 +635,26 @@ for the elbows.
   the 2D model not finding the joint, the same frames RTMW3D-L and RTMO-s found it on.
 - Not looked at drawn over the pictures, and not tried with the camera.
 
+With the camera MoveNet found nothing on many frames (the user's report). Its nobody-there threshold was
+RTMW3D's 0.5 for the best point; MoveNet's best on these close frames is 0.56–0.86 and 0.05–0.21 on a
+grey picture and on a strip of the room, so it is 0.3 now. Not re-tried with the camera.
+
+### RTMO-s as a second 2D model
+
+**RTMO-s + bone-length depth**, local build only: the file is OpenMMLab's own ONNX export, kept in
+`.cache/rtmo/pkg/end2end.onnx`, with no address the published page could load it from. ONNX Runtime
+Web, WebGPU, 44–61 ms a frame on the M2 (MoveNet 24).
+
+- It is shown the whole picture on grey every frame, not a crop about the last frame's points. With the
+  crop, what was not found stayed lost and the crop drew in on the rest: the right elbow of `s6` scores
+  0.88 in the whole picture and 0.00 after fifteen frames of the crop (which had shrunk to 490 px about
+  the face); `s5` 0.96 against 0.42.
+- A grey picture gave a "person" whose points scored up to 0.88, with the box itself scoring low; a box
+  under 0.3 is nobody. After that: grey and a strip of the room, nobody.
+- `s1`–`s6`, right elbow's score: 0.64, 0.98, 0.06, 0.48, 0.94, 0.75 (MoveNet: 0.84, 0.18, 0.08, 0.18,
+  0.31, 0.19). The arm is solved on five of the six; on `s3` neither model has the elbow.
+- Not tried with the camera.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
