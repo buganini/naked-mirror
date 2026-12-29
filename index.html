@@ -52,7 +52,7 @@
     <footer class="controls">
       <label id="motions" hidden>Motion <select id="optMotion" aria-label="Demo motion"></select></label>
       <button id="btnFlip">Flip camera</button>
-      <button id="btnFront" hidden title="Turn the view back to the camera's">Front view</button>
+      <label title="Which side the body is seen from; dragging the picture turns it freely">View <select id="optView" aria-label="View"><option value="front">Front</option><option value="left">Left side</option><option value="right">Right side</option><option value="custom" hidden disabled>Custom</option></select></label>
       <button id="btnPause" aria-pressed="false" title="Freeze the picture (Space)">Pause</button>
       <button id="btnCopy" title="Copy this frame's landmarks to the clipboard, for a bug report. With the camera on, a small picture of the frame is included, and with MediaPipe your silhouette.">Copy frame</button>
       <details class="menu">

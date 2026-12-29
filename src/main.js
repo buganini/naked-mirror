@@ -538,9 +538,11 @@ function showSelection() {
 
 // ---------- Turning the view ----------
 // Drag to walk around the body. Turned away from the front, the anatomy no longer lines up with the
-// picture behind it, so the picture is dimmed until "Front view" puts it back.
+// picture behind it, so the picture is dimmed until the View drop-down's "Front" puts it back. The
+// drop-down also turns straight to either side of the body, and reads "Custom" after a drag.
 
-const btnFront = $('btnFront');
+const VIEWS = { front: 0, left: -Math.PI / 2, right: Math.PI / 2 }; // the turn that shows each side
+const optView = $('optView');
 const view = { yaw: 0, pitch: 0 };
 let drag = null; // { x, y, moved }
 let dragged = false;
@@ -551,9 +553,11 @@ function setView(yaw, pitch) {
   renderer.setView(view.yaw, view.pitch);
   const turned = view.yaw !== 0 || view.pitch !== 0;
   stage.classList.toggle('turned', turned);
-  btnFront.hidden = !turned;
+  const named = view.pitch === 0 && Object.keys(VIEWS).find((name) => VIEWS[name] === view.yaw);
+  optView.querySelector('[value="custom"]').hidden = !!named;
+  optView.value = named || 'custom';
 }
-btnFront.addEventListener('click', () => setView(0, 0));
+optView.addEventListener('change', () => setView(VIEWS[optView.value] ?? 0, 0));
 
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest?.('button, a, input, select')) return;
