@@ -55,7 +55,11 @@ const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 
 
 // `yaw` turns the face about the head's upright axis: the points are given a depth, as on a rounded
 // head (the middle of the face in front, the sides behind), and turned with it.
-function synthFace(t, shift, drop = 0, yaw = 0) {
+// From the middle of the shoulders up to the middle of the face. (At 126 the rig's neck was stretched
+// to the quarter over its length that it allows, in every motion.)
+const NECK = 109;
+
+function synthFace(t, shift, drop = 0, yaw = 0, nod = 0) {
   const wave = (speed, phase) => Math.max(0, Math.sin(t * speed + phase));
   const smile = wave(1.1, 0);
   const jaw = wave(0.8, 2) * 0.8;
@@ -71,7 +75,10 @@ function synthFace(t, shift, drop = 0, yaw = 0) {
     const dx = x - C.x;
     const deep = 75 * Math.sqrt(Math.max(0, 1 - (dx / 82) ** 2)) - 20; // toward the camera
     const [tx, tz] = [dx * Math.cos(yaw) + deep * Math.sin(yaw), -dx * Math.sin(yaw) + deep * Math.cos(yaw)];
-    lm[i] = { x: (HEAD.x + tx * HEAD.k) / W, y: (HEAD.y + (y - C.y) * HEAD.k) / H, z: (-tz * HEAD.k) / W };
+    // nodding forward: the forehead comes toward the camera and the nose goes down
+    const dy = y - C.y;
+    const [ny, nz] = [dy * Math.cos(nod) + tz * Math.sin(nod), tz * Math.cos(nod) - dy * Math.sin(nod)];
+    lm[i] = { x: (HEAD.x + tx * HEAD.k) / W, y: (HEAD.y + ny * HEAD.k) / H, z: (-nz * HEAD.k) / W };
   };
 
   OVAL.forEach((id, k) => {
@@ -229,7 +236,7 @@ function rickRoll(t) {
   const spread = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1].map((d) => reading(t + d * TURN_OVER));
   const [noseOff, headOff] = [0, 1].map((k) => spread.reduce((sum, v) => sum + v[k], 0) / spread.length);
   const chest = { x: (place[11].x + place[12].x) / 2, y: (place[11].y + place[12].y) / 2, z: (place[11].z + place[12].z) / 2 };
-  const head = { x: chest.x + clamp(headOff * 0.5, -12, 12), y: chest.y - 126, z: chest.z };
+  const head = { x: chest.x + clamp(headOff * 0.5, -12, 12), y: chest.y - NECK, z: chest.z };
   const facing = clamp(Math.asin(clamp(noseOff / 70, -1, 1)) * 1.5, -0.5, 0.5);
   const onHead = (v) => ({ x: head.x + v.x * Math.cos(facing) + v.z * Math.sin(facing), y: head.y + v.y, z: head.z - v.x * Math.sin(facing) + v.z * Math.cos(facing) });
   place[0] = onHead({ x: 0, y: 20, z: 70 });
@@ -364,7 +371,11 @@ function pistolSquat(t) {
   const hips = { x: dir * 40 * over, y: -427.8 + 338 * deep, z: -98 * deep };
   const lean = 0.8 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
-  const head = add(chest, { x: 0, y: -Math.cos(lean * 0.3), z: Math.sin(lean * 0.3) }, 126);
+  // The neck carries on from the leaning chest and bends back only part of the way to upright, and the
+  // face looks ahead and a little down: with the head held level over a chest tipped 64 degrees the
+  // neck was bent back 56, about all a neck has.
+  const nod = 0.55 * lean;
+  const head = add(chest, { x: 0, y: -Math.cos(lean * 0.75), z: Math.sin(lean * 0.75) }, NECK);
   set(0, add(head, { x: 0, y: 20, z: 70 }));
   set(7, add(head, { x: 42, y: 0, z: 0 }));
   set(8, add(head, { x: -42, y: 0, z: 0 }));
@@ -434,7 +445,7 @@ function pistolSquat(t) {
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
   const top = seen(head);
-  const { face, blend } = synthFace(t, top.x - 640, top.y - 95, TURN);
+  const { face, blend } = synthFace(t, top.x - 640, top.y - 95, TURN, nod);
   return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), handedness: ['Left', 'Right'], face: face.map(shrink), blend, stand: { side: dir === 1 ? 'left' : 'right', depth: 0 } };
 }
 
@@ -461,7 +472,7 @@ function bulgarianSplitSquat(t) {
   const hips = { x: 0, y: -372 + 190 * deep, z: 0 };
   const lean = 0.1 + 0.15 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
-  const head = add(chest, { x: 0, y: -1, z: 0.05 }, 126);
+  const head = add(chest, { x: 0, y: -1, z: 0.05 }, NECK);
   set(0, add(head, { x: 0, y: 20, z: 70 }));
   set(7, add(head, { x: 42, y: 0, z: 0 }));
   set(8, add(head, { x: -42, y: 0, z: 0 }));

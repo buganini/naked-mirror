@@ -1129,3 +1129,15 @@ within 10 px of the floor the leg is swung further until it is not. Lowest point
 through the rep: 12 px above the floor or more once the weight is over. Check:
 `.cache/frames/tools/floor.mjs`. Also: a View drop-down (Front, Left side, Right side; "Custom" after
 a drag) replaces the Front view button, and `?motion=` in the address picks the demo's motion.
+
+### Demo: the neck
+
+The user asked whether the pistol squat's neck was right. It was not, in two ways (measured on the
+rig's output, `.cache/frames/tools/neckbend.mjs`):
+
+- At the bottom the chest tips 64 degrees forward and the demo kept the face level, so the neck was
+  bent back 56 degrees, about all a neck has. The demo's face can now nod (`synthFace`'s `nod`): in
+  the pistol squat it nods 0.55 of the trunk's lean and the neck carries on from the chest at 0.75
+  of it. Bend at the bottom: 32 degrees, the face looking ahead and a little down.
+- In every motion the neck was 126 mm long, the quarter over its 101 mm that the rig allows: the
+  face was put 126 above the shoulders' middle. At 109 the neck comes out 101 to 103 mm standing.
