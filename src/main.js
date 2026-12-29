@@ -171,6 +171,8 @@ function showTracking() {
   if (!rtmwWanted) trackingEl.textContent = `${label} · pose ${POSE_VARIANT}, hands, face · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
   else trackingEl.textContent = `${label} · ${rtmw.provider === 'webgpu' ? 'WebGPU' : 'CPU'} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
+  // the pose model's answer was thrown out for disagreeing with the face, and the last good one is being carried
+  if (renderer.held()) trackingEl.textContent += ' · pose held';
 }
 setInterval(showTracking, 500);
 
@@ -327,6 +329,8 @@ $('btnCopy').addEventListener('click', async () => {
     // movement toward the eye in millimetres)
     blend: lastResult.blend ? Object.fromEntries(Object.entries(lastResult.blend).map(([name, score]) => [name, Math.round(score * 100) / 100])) : undefined,
     eyes: renderer.eyes?.(),
+    // true when the pose above was thrown out and the last good one drawn instead
+    held: renderer.held() || undefined,
     tracker: rtmwWanted ?? 'mediapipe',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,

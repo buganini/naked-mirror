@@ -111,6 +111,28 @@ own 3D by construction. So the reconstruction is used for depth only.
 - **An orthographic scene.** Near limbs then look stretched: a forearm reaching toward the camera was
   drawn up to twice as long with no more girth.
 
+## When the pose model is wrong
+
+Now and then the pose model gets a frame badly wrong; a hand in front of the face is enough. On a
+captured frame it had the body lying on its side: the shoulders one above the other beside the head, the
+hips off to the left with a visibility of 0.99. The face model on the same frame was fine. So `src/guard.js`
+checks each pose against the face before the rig uses it:
+
+| | The eleven good frames | The broken one | Thrown out past |
+|---|---|---|---|
+| Line of the eyes, pose model against face model | 0–15° | 61° | 35° |
+| Line of the shoulders against the line of the eyes | 0–15° | 57° | 45° |
+| Shoulders' middle from the face's middle, in face heights | 0.68–1.23 | 0.35 | under 0.4 or over 3 |
+| The two models' noses apart, in face widths | 0.02–0.22 | 0.27 | 0.6 |
+
+A pose thrown out is replaced by the last one that passed, moved as far as the face has moved since and
+resized as the face has. The badge says `pose held` while that goes on, and Copy frame carries `held`.
+
+- Nothing is checked while no face is found, and a wrong pose with no good one before it is still drawn.
+- The carried pose only follows the face: an arm that moves while the pose is held stays where it was
+  (a hand the hand model finds is still drawn where it is).
+- Shoulder width is not checked, since turning side-on narrows it honestly.
+
 ## Trunk
 
 - The pelvis sits on the hips, the chest on the shoulders; waist and neck are spans between blocks.

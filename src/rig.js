@@ -5,6 +5,8 @@
 // Depth: the pose model's z is only a rough hint. A limb's lean toward or away from the camera is taken
 // from how much shorter than its true length it looks; z only decides which of the two ways it leans.
 
+import { createPoseGuard } from './guard.js';
+
 const v = (x, y, z) => [x, y, z];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -164,13 +166,16 @@ export function createRig(meta) {
 
   // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
   // where the picture gives nothing to go by), angles, centre, scale }
-  function solve({ pose, hands, handedness, face, blend, mask, focal, world }, w, h, t) {
+  const guard = createPoseGuard();
+  function solve({ pose: poseSeen, hands, handedness, face, blend, mask, focal, world: worldSeen }, w, h, t) {
+    // (a pose the face model contradicts gives way to the last one it did not: see guard.js)
+    const { pose, world, held } = guard(poseSeen, worldSeen, face, w, h);
     // The camera: a pinhole on the picture's axis, `lensLength` pixels in front of the plane the hips are
     // in (z = 0), where one scene unit is one pixel. A point nearer the camera (z > 0) is seen further from
     // the picture's middle than it is, so a pixel and a depth together give a scene point (`lens`), and a
     // scene point gives back its pixel (`pixel`). An infinite length is a camera with no perspective.
     const lensLength = focal ?? 1e9;
-    const out0 = {};
+    const out0 = { held };
     const lens = (p, z = p[2]) => [w / 2 + ((p[0] - w / 2) * (lensLength - z)) / lensLength, h / 2 + ((p[1] - h / 2) * (lensLength - z)) / lensLength, z];
     const pixel = (q) => [w / 2 + ((q[0] - w / 2) * lensLength) / (lensLength - q[2]), h / 2 + ((q[1] - h / 2) * lensLength) / (lensLength - q[2])];
     // the same pixel at another depth
