@@ -179,11 +179,15 @@ own 3D by construction. So the reconstruction is used for depth only.
   picture and would be drawn inside the head slides toward the camera along its lines of sight until it
   clears the face (a dome from the ears out to the nose). The forearm swings about the elbow to
   keep ending at the wrist.
-- **Fingers over the face:** a finger there that looks shorter than it is points at the face far more
-  often than at the camera, and the hand model's depth is too slight to tell (touching the nose, it had
-  the fingertip nearer the camera than the knuckle). Unless that depth is definite, such a bone takes the
-  place on its line of sight that is farther from the camera. Fingers may come within 7 mm of the face,
-  the palm 18 mm.
+- **Which way a finger leans:** a bone that looks shorter than it is could lean toward the camera or
+  away, and the two look alike in the picture. The skeleton tree settles it: each finger segment turns on
+  a named joint (metacarpophalangeal, proximal and distal interphalangeal), a hinge that closes toward
+  the palm and opens hardly at all the other way (−0.5…1.75, −0.12…2.0 and −0.2…1.5 rad). With the palm
+  placed, the place that would bend a joint backward is out. Only when both places are within range does
+  the hand model's depth choose. On a captured frame of a finger on the nose the hand model had the
+  fingertip nearer the camera than the knuckle; the limits put it toward the face. (A rule that fingers
+  over the face point at the face did the same for that frame and was dropped for this.) The thumb turns
+  on other axes and still goes by depth alone. Fingers may come within 7 mm of the face, the palm 18 mm.
 - **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
   hidden; with a body in view that side's forearm is left out. Its palm is sized by its length and its width separately, and its finger
   bones end on their landmarks' lines of sight like an arm's hand's do: on a captured frame (a finger on
