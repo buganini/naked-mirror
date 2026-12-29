@@ -87,6 +87,7 @@ const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['litt
 // How far a finger's joints bend, by the joint's name in the skeleton tree: back toward the back of the
 // hand, and closed toward the palm, in degrees. The figures are the AAOS's normal ranges (Joint Motion:
 // Method of Measuring and Recording, 1965) as commonly quoted; the original was not checked.
+const ELBOW_SURE = 0.65; // how sure the pose model must be of an elbow for its arm to be drawn
 const range = (back, closed) => [(-back * Math.PI) / 180, (closed * Math.PI) / 180];
 const FLEX = { metacarpophalangeal: range(45, 90), 'proximal interphalangeal': range(0, 100), 'distal interphalangeal': range(10, 90) };
 // The thumb's: it closes across the palm, toward the little finger. Its first joint (a saddle at the
@@ -675,6 +676,8 @@ export function createRig(meta) {
     }
 
     const armed = new Set(); // hands that an arm carries
+    const handCut = (hand) => hand.filter((p) => p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1).length > 2;
+    state.handBuild ??= 1.25;
     for (const side of ['left', 'right']) {
       const L = side === 'left';
       const j = J[side];
@@ -689,8 +692,27 @@ export function createRig(meta) {
         put(`${side} shoulder girdle`, segmentMatrix(frame(sub(j.shoulder, j.collar), [0, 0, 1]), j.collar, frame(sub(S, from), chestUp), from, along, k));
       }
 
-      // Arm
-      if (seen(idx('elbow'))) {
+      // Arm. Only one the pose model is sure of: for an arm out of the picture it still gives an elbow
+      // and a wrist, guessed, and marks them down — though not always below a half (a guessed elbow has
+      // read 0.57, where every elbow really in view read 0.84 or more). An arm drawn on such a guess is
+      // raised beside the head or thrown across the body, so past the elbow nothing is drawn at all, and
+      // the upper arm stays at the side where the shoulder's muscles need it.
+      const sureOfElbow = (pose[idx('elbow')].visibility ?? 1) > ELBOW_SURE;
+      const below = [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`, ...handParts(side)];
+      if (!sureOfElbow || !seen(idx('wrist'))) {
+        out.hidden ??= new Set();
+        for (const name of below) out.hidden.add(name);
+      }
+      // A hand the edge of the picture cuts off is not taken from the hand model. It draws the part it
+      // cannot see, stretched: on two frames the palm came out nearly as long as the forearm and the wrist
+      // 75 px from where the pose model, which had it right, put it, so the forearm was foreshortened
+      // toward the camera and turned to meet a hand that was not there. Where there is an arm to carry
+      // it, such a hand is drawn from the pose model's own wrist and knuckles, fingers at rest.
+      if (sureOfElbow && seen(idx('wrist')) && handOf[side]?.hand && handCut(handOf[side].hand)) {
+        armed.add(handOf[side].hand);
+        delete handOf[side];
+      }
+      if (sureOfElbow) {
         const E0 = U(idx('elbow'));
         const hasWrist = seen(idx('wrist'));
         let W0 = hasWrist ? U(idx('wrist')) : null;
@@ -710,7 +732,19 @@ export function createRig(meta) {
           const seenHand = handOf[side].hand;
           const flat = (i) => [seenHand[i].x * w, seenHand[i].y * h, 0];
           const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(sub(j.indexKnuckle, j.pinkyKnuckle)));
-          if (looks > 0) handDepth = smooth(`${side}hd`, [0, 0, clamp(lensLength * (1 - k / looks), -lensLength * 0.5, lensLength * 0.8)])[2];
+          // Known, that is, once this person's hand has been measured against the atlas's. Theirs is not
+          // the atlas's size, and the hand model's wrist is not the atlas's wrist joint: taken as equal, a
+          // hand in the plane of the body read a fifth to a half too big, which put every wrist a hand's
+          // length nearer the camera than it was and bent a straight arm at the elbow and again at the
+          // wrist. So how much bigger the hand looks than the body's scale makes it, at the depth the
+          // reconstruction has the wrist, is averaged slowly into a build for the hand, as the shoulders
+          // are for the body. A hand cut off by the edge of the picture is not measured, and says nothing
+          // about depth either: the hand model draws the part it cannot see, stretched.
+          if (looks > 0 && !handCut(seenHand)) {
+            const there = (k * lensLength) / (lensLength - clamp(W0[2], -lensLength, lensLength * 0.6));
+            state.handBuild += (clamp(looks / there, 0.9, 1.7) - state.handBuild) * 0.02;
+            handDepth = smooth(`${side}hd`, [0, 0, clamp(lensLength * (1 - (k * state.handBuild) / looks), -lensLength * 0.5, lensLength * 0.8)])[2];
+          }
         }
         // On the reconstruction that is the better word on the wrist's depth too: the pose model's own
         // is a guess, while a hand that looks half as big again as the body's scale makes it is that
@@ -775,6 +809,10 @@ export function createRig(meta) {
             // The elbow is a hinge: the ulna keeps the upper arm's side-to-side axis and cannot roll.
             // Turning the palm over is the radius rolling round the ulna, about the line from the head of
             // the radius to the head of the ulna, and it is the radius that carries the hand.
+            // Solved twice when the arm is straight: see below, where the upper arm takes its share of the turn.
+            let Wr = null;
+            let turn = null; // how far the forearm reads as turned over, before it is held to its range
+            for (let attempt = 0; attempt < 2; attempt++) {
             const hinge = direction(`${side} upper arm`, atlasLeft);
             // The wrist joint sits on the end of the radius, a little off the axis the radius rolls about,
             // so as the palm turns over the wrist swings round the head of the ulna. The ulna is therefore
@@ -782,7 +820,7 @@ export function createRig(meta) {
             // aim, roll, see where the wrist came out, correct the aim, and roll again.
             // (how far away the hand's size puts the wrist was settled above, with the elbow)
             let aim = wristWanted != null ? atDepth(wristTarget, wristWanted) : wristTarget;
-            let Wr = null;
+            Wr = null;
             for (let pass = 0; pass < 3; pass++) {
               const end = limb(`${side} forearm`, j.elbow, j.wrist, atlasLeft, E, aim, hinge, k, pass ? null : outOfTrunk, false, handDepth);
               if (!pass) aim = end;
@@ -806,6 +844,7 @@ export function createRig(meta) {
                 // a little past either way is believable, more is the hinge being wrong, not the forearm.
                 const way = L ? 1 : -1; // the sign turning the palm over has on this side
                 if (roll * way < -Math.PI / 2) roll += way * 2 * Math.PI;
+                turn = roll;
                 roll = way * clamp(roll * way, -0.5, Math.PI + 0.5);
                 // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
                 const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
@@ -819,6 +858,22 @@ export function createRig(meta) {
               const at = apply(radius, j.wrist);
               Wr = Object.assign(at, { goal });
               aim = add(aim, sub(goal, at));
+            }
+            // Which way the front of the upper arm faces is read from the bend of the elbow, and a straight
+            // arm has no bend to read: the upper arm was left however the guess fell and the forearm made
+            // to turn the whole way to the hand, 140° and 200° on two frames of an arm held straight out,
+            // its muscles wrung like a cloth. A real arm shares that turn between the shoulder and the
+            // forearm. So on a straight arm the upper arm is rolled about its own length by half of what the
+            // forearm read, and the forearm solved again; as the elbow bends (from 20° to 50°) the bend
+            // takes over and nothing is shared.
+            if (attempt || !hand || turn == null) break;
+            const bend = angle(sub(E, S), sub(Wr, E));
+            const straight = 1 - clamp((bend - 0.35) / 0.55, 0, 1);
+            const share = clamp(turn * 0.5 * straight * straight * (3 - 2 * straight), -1.3, 1.3);
+            if (Math.abs(share) < 0.1) break;
+            const rolled = apply(turnAbout([0, 0, 0], unit(sub(E, S)), share), upperRef);
+            limb(`${side} upper arm`, j.shoulder, j.elbow, atlasForward, S, E1, rolled, k, outOfTrunk);
+            out.angles[`${side} upper arm roll`] = share;
             }
             wristDepth = Wr[2];
             // The hand model's depths are its weakest reading: near the picture's edge they can have a palm
@@ -1094,6 +1149,7 @@ export function createRig(meta) {
       if (!side || get(`${side} hand`)) return;
       if (!freeHand(out, hand, side)) return;
       out.hidden ??= new Set();
+      for (const name of handParts(side)) out.hidden.delete(name);
       for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) out.hidden.add(name);
     });
     // A hand the camera sees over the face is in front of the face: nothing here knows its depth well
@@ -1176,7 +1232,9 @@ export function createRig(meta) {
       for (const side of ['left', 'right']) {
         const m = get(`${side} hand`);
         if (!m) continue;
-        const over = Math.hypot(m[0], m[1], m[2]) / (1.2 * k);
+        // (against this person's hand, and not one the edge of the picture cuts off: see the arm)
+        if (handOf[side]?.hand && handCut(handOf[side].hand)) continue;
+        const over = Math.hypot(m[0], m[1], m[2]) / (1.2 * k * state.handBuild);
         if (!(over > 1)) continue;
         // (as far as its arm can follow: past that the hand is left the size it is)
         slideHand(side, 1 / over);

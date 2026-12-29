@@ -350,6 +350,8 @@ $('btnCopy').addEventListener('click', async () => {
     // true when the pose above was thrown out and the last good one drawn instead
     held: renderer.held() || undefined,
     tracker: rtmwWanted ?? 'mediapipe',
+    // which build drew it (the deploy's commit; 'local' when served from a checkout)
+    build: /^[0-9a-f]{7,}$/.test($('build').dataset.version) ? $('build').dataset.version : 'local',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
   };

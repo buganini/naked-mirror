@@ -308,6 +308,36 @@ of the impossible quarter turn (90° past), and a reading outside the real range
 (half a radian past palm-forward or past palm-back). That frame: -5.31 rad before, 0.50 after; the
 other arm frames unchanged.
 
+### Arms and hands the models are guessing
+
+Three more cases from frames of an arm held out to the side, each of which had the forearm's muscles
+wrung round the bones:
+
+- **An arm out of the picture.** The pose model still gives it an elbow and a wrist, marked down but not
+  always below a half: a guessed elbow read 0.57, every elbow really in view 0.84 or more. Drawn, it was an
+  arm raised beside the head. An arm is now solved only when its elbow reads over 0.65 (`ELBOW_SURE`), and
+  everything past the elbow is hidden unless both the elbow and the wrist are sure. The upper arm stays,
+  hanging from the shoulder, because the chest's and shoulder's muscles run onto it.
+- **A hand the edge of the picture cuts off** (more than two of its landmarks outside). The hand model
+  draws the part it cannot see, stretched: the palm came out nearly as long as the forearm and the wrist
+  75 px from where the pose model had it. The forearm, ending at that wrist, was foreshortened to 0.72 of
+  its length, so it was leant 44° toward the camera, bent 99° at the wrist and read as turned 208°. Where
+  an arm carries such a hand it is drawn from the pose model's wrist and knuckles, fingers at rest. After:
+  forearm 0.98 of its length, wrist bent 15°, turned 60°.
+- **The person's hand against the atlas's.** How big a hand looks sets the wrist's depth, taking the hand
+  as the atlas's size at the body's scale. It is not (and the hand model's wrist is not the atlas's wrist
+  joint): hands in the body's plane read 1.2 to 1.5 times too big, which is 200-odd units nearer the
+  camera for every wrist. `state.handBuild` now learns the ratio, slowly, from hands wholly in the picture
+  at the depth the reconstruction gives the wrist (starting at 1.25, kept within 0.9-1.7), and both the
+  wrist's depth and the oversized-hand slide measure against it.
+
+Also: on a straight arm the elbow has no bend to say which way the upper arm faces, so the forearm took
+the whole turn to the hand. The upper arm is now rolled about its own length by half of what the forearm
+read when the elbow is under 20° (fading out by 50°), and the forearm solved again
+(`angles['<side> upper arm roll']`).
+
+Copy frame now carries `build`, the deploy's commit, so a pasted frame says which version drew it.
+
 ## Checking against real frames
 
 The camera cannot be opened where the code is written, so:
