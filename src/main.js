@@ -356,6 +356,13 @@ function detect(now) {
 let paused = false;
 let demoClock = 0; // seconds of demo animation played so far; stands still while paused
 // Which motion the demo plays: a drop-down at the left of the controls, there while the demo is
+// Keeps a choice in the address, in place (no step is added to the browser's history); null removes it
+function addressParam(name, value) {
+  const url = new URL(location.href);
+  if (value == null) url.searchParams.delete(name);
+  else url.searchParams.set(name, value);
+  if (url.href !== location.href) history.replaceState(null, '', url);
+}
 // The address can name it (?motion=pistol), and follows the drop-down (in place: no step is added to
 // the browser's history), so a motion can be linked to.
 const asked = new URLSearchParams(location.search).get('motion');
@@ -366,10 +373,7 @@ $('optMotion').addEventListener('change', () => {
   demoMotion = $('optMotion').value;
   demoClock = 0;
   setPaused(false);
-  const url = new URL(location.href);
-  if (demoMotion === DEMO_MOTIONS[0][0]) url.searchParams.delete('motion');
-  else url.searchParams.set('motion', demoMotion);
-  history.replaceState(null, '', url);
+  addressParam('motion', demoMotion === DEMO_MOTIONS[0][0] ? null : demoMotion);
 });
 let lastFrameTime = null;
 const btnPause = $('btnPause');
@@ -556,8 +560,14 @@ function setView(yaw, pitch) {
   const named = view.pitch === 0 && Object.keys(VIEWS).find((name) => VIEWS[name] === view.yaw);
   optView.querySelector('[value="custom"]').hidden = !!named;
   optView.value = named || 'custom';
+  // a side view is kept in the address (?view=left), so it can be linked to; a dragged view is not
+  addressParam('view', named && named !== 'front' ? named : null);
 }
 optView.addEventListener('change', () => setView(VIEWS[optView.value] ?? 0, 0));
+{
+  const asked = new URLSearchParams(location.search).get('view');
+  if (asked !== 'front' && asked in VIEWS) setView(VIEWS[asked], 0);
+}
 
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest?.('button, a, input, select')) return;
