@@ -565,7 +565,20 @@ On the published page (a build stamped with its commit) the RTMW3D choices are l
   runs: 89–106 ms on WebGPU, 950–1030 ms on the CPU (one thread: the page is not cross-origin isolated,
   and GitHub Pages cannot send the headers that would make it so). The 8-bit file showed 1159 ms in the
   app with the session on WebGPU, which is the CPU's speed; most likely its integer operators are not
-  ones the WebGPU backend has, so they fall back to the CPU (not checked against the file). It is a far larger network, the crop is read back to the
+  ones the WebGPU backend has, so they fall back to the CPU (not checked against the file).
+  Outside the browser the same file is far faster. Native ONNX Runtime 1.32 (Python), same machine, random
+  input, model alone, median of 30 runs after 5 to warm up:
+
+  | Backend | ms | fps |
+  |---|---|---|
+  | CPU, one thread | 427 | 2.3 |
+  | CPU, default threads | 169 | 5.9 |
+  | CoreML, NeuralNetwork format | 161 | 6.2 |
+  | CoreML, MLProgram format, CPU and GPU | 27 | 37 |
+  | CoreML, MLProgram format, all units | 24 | 42 |
+
+  So a program on the same computer, fed frames over `localhost`, could run it in real time; the format
+  has to be MLProgram. Cropping, sending the frame and decoding are not in these numbers. Not built. It is a far larger network, the crop is read back to the
   CPU for pre-processing, and MediaPipe's face model still runs beside it.
 - **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
   scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but
