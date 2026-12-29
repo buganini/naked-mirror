@@ -144,7 +144,8 @@ async function moveNet(file) {
     return { k, scores };
   };
   await run(new Uint8ClampedArray(side * side * 4)); // compiles the shaders, which takes seconds
-  return { size: [side, side], run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
+  // MoveNet's best point on a person close to the camera scores 0.55–0.85, and under 0.2 on an empty room
+  return { size: [side, side], nobody: 0.3, run, release: () => model.dispose(), where: () => (tf.getBackend() === 'webgl' ? 'WebGL' : tf.getBackend()) };
 }
 
 // Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
@@ -331,7 +332,7 @@ export async function createRtmw(choice) {
       const at = edge(i);
       for (const side in cut) cut[side] ||= at[side];
     }
-    if (top < NOBODY) {
+    if (top < (params.has('rtmwmin') ? NOBODY : (model.nobody ?? NOBODY))) {
       box = null;
       return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image } };
     }
