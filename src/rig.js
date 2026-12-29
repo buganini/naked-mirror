@@ -182,6 +182,24 @@ export function createRig(meta) {
     // known. Which hand it is comes from the hand model (its "Right" is the person's right hand: checked
     // against a frame where the pose model had the same hand's wrist).
     const sideOf = (n) => (handedness?.[n] === 'Left' ? 'left' : handedness?.[n] === 'Right' ? 'right' : null);
+    // Whether a place in the picture is over the face. A finger there that looks shorter than it is points
+    // at the face far more often than at the camera (touching the nose, a hand over the mouth), and the
+    // hand model's own depth is too slight to tell; so unless that depth is definite, such a finger is
+    // taken to point away from the camera.
+    const faceAt = face && [168, 152, 234, 454].every((i) => face[i]) ? {
+      middle: [((face[168].x + face[152].x) / 2) * w, (1 - (face[168].y + face[152].y) / 2) * h],
+      across: (Math.hypot((face[234].x - face[454].x) * w, (face[234].y - face[454].y) * h) / 2) * 1.1,
+      down: Math.hypot((face[168].x - face[152].x) * w, (face[168].y - face[152].y) * h) * 1.1,
+    } : null;
+    const overFace = (spot) => !!faceAt && Math.hypot((spot[0] - faceAt.middle[0]) / faceAt.across, (spot[1] - faceAt.middle[1]) / faceAt.down) < 1;
+    // toward the camera (1) or away (−1), for a finger bone: `lean` is how far the landmarks have it lean
+    const fingerWay = (name, lean, length, spot) => {
+      const first = overFace(spot) && Math.abs(lean) < 0.5 * length ? -1 : lean >= 0 ? 1 : -1;
+      const was = state.toward[name] ?? first;
+      const toward = overFace(spot) && Math.abs(lean) < 0.5 * length ? -1 : lean * was < -0.15 * length ? -was : was;
+      state.toward[name] = toward;
+      return toward;
+    };
     const freeHand = (to, hand, side) => {
       const j = J[side];
       const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
@@ -194,8 +212,12 @@ export function createRig(meta) {
       const H = (i) => lens(at(i), handZ(depth, at(i)[2]));
       const [wrist, index, middle, pinky] = [H(0), H(5), H(9), H(17)];
       const palm = sub(middle, wrist);
-      const size = Math.max(len(palm) / len(atlasPalm), len(sub(index, pinky)) / len(atlasKnuckles));
-      const handMatrix = segmentMatrix(frame(atlasPalm, atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), wrist, size, size);
+      // The palm is as long as it looks and as wide as it looks (within reason): one size for both, taken
+      // from the larger, put the knuckles past where the picture has them whenever a hand was narrower
+      // or shorter than the atlas's
+      const size = len(palm) / len(atlasPalm);
+      const wide = clamp(len(sub(index, pinky)) / len(atlasKnuckles), size * 0.8, size * 1.25);
+      const handMatrix = segmentMatrix(frame(atlasPalm, atlasKnuckles), j.wrist, frame(palm, sub(index, pinky)), wrist, size, wide);
       to.matrices[segIndex[`${side} hand`]] = handMatrix;
       let curl = 0; // how far the fingers are closed, which is what colours the hand's muscles
       for (const [finger, first] of FINGERS) {
@@ -205,10 +227,34 @@ export function createRig(meta) {
           const name = `${side} ${finger} ${n}`;
           const seg = meta.segments[segIndex[name]];
           from ??= apply(handMatrix, seg.a);
-          const way = sub(H(first + n + 1), H(first + n));
-          if (len(way) < 1e-6) break;
-          to.matrices[segIndex[name]] = segmentMatrix(frame(sub(seg.b, seg.a), atlasKnuckles), seg.a, frame(way, sub(index, pinky)), from, size, size);
-          from = add(from, mul(unit(way), len(sub(seg.b, seg.a)) * size));
+          const shownWay = sub(H(first + n + 1), H(first + n));
+          if (len(shownWay) < 1e-6) break;
+          // A finger bone keeps its length and ends on the line of sight through its landmark, so a finger
+          // pointing toward the camera or away looks as short as the picture has it. Of the two places on
+          // that line a bone-length away, the hand model's depth says which, and has to disagree clearly
+          // with the last answer before it is changed. A bone too short to reach the line points at it.
+          const length = len(sub(seg.b, seg.a)) * size;
+          let end = add(from, mul(unit(shownWay), length));
+          if (lensLength < 1e8) {
+            const spot = pixel(H(first + n + 1));
+            const base = [spot[0], spot[1], 0];
+            const slope = [-(spot[0] - w / 2) / lensLength, -(spot[1] - h / 2) / lensLength, 1];
+            const gap = sub(base, from);
+            const a = dot(slope, slope);
+            const b = 2 * dot(slope, gap);
+            const root = b * b - 4 * a * (dot(gap, gap) - length * length);
+            const place = (z) => add(base, mul(slope, z));
+            if (root > 0) {
+              const toward = fingerWay(name, shownWay[2], length, spot);
+              const pick = (sign) => place(-b / (2 * a) + (sign * Math.sqrt(root)) / (2 * a));
+              end = pick(toward)[2] > lensLength * 0.8 ? pick(-toward) : pick(toward);
+            } else {
+              end = add(from, mul(unit(sub(place(-b / (2 * a)), from)), length));
+            }
+          }
+          const way = sub(end, from);
+          to.matrices[segIndex[name]] = segmentMatrix(frame(sub(seg.b, seg.a), atlasKnuckles), seg.a, frame(way, sub(index, pinky)), from, size, wide);
+          from = end;
         }
       }
       to.angles[`${side} grip`] = curl;
@@ -430,9 +476,7 @@ export function createRig(meta) {
             const b = 2 * dot(slope, gap);
             const root = b * b - 4 * a * (dot(gap, gap) - length * length);
             if (root > 0) {
-              const was = state.toward[name] ?? (way[2] >= 0 ? 1 : -1);
-              const toward = way[2] * was < -0.15 * length ? -was : was;
-              state.toward[name] = toward;
+              const toward = fingerWay(name, way[2], length, at);
               const place = (sign) => add(base, mul(slope, -b / (2 * a) + (sign * Math.sqrt(root)) / (2 * a)));
               // (never the place right up against the lens, if the other one is clear of it)
               const end = place(toward)[2] > lensLength * 0.8 ? place(-toward) : place(toward);
@@ -985,7 +1029,8 @@ export function createRig(meta) {
             const at = pixel(q);
             const r = Math.hypot((at[0] - middle[0]) / (acrossFace * 1.1), (at[1] - middle[1]) / (downFace * 1.1));
             if (r >= 1) continue;
-            const need = back + (front - back) * Math.sqrt(1 - r * r) + 18 * size - q[2]; // and half a hand's thickness
+            // (and half the thickness of what is there: a palm, or a finger, which can come much closer)
+            const need = back + (front - back) * Math.sqrt(1 - r * r) + (name.endsWith(' hand') ? 18 : 7) * size - q[2];
             if (need > short) [short, depth] = [need, q[2]];
           }
         }

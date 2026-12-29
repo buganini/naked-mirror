@@ -179,8 +179,15 @@ own 3D by construction. So the reconstruction is used for depth only.
   picture and would be drawn inside the head slides toward the camera along its lines of sight until it
   clears the face (a dome from the ears out to the nose). The forearm swings about the elbow to
   keep ending at the wrist.
+- **Fingers over the face:** a finger there that looks shorter than it is points at the face far more
+  often than at the camera, and the hand model's depth is too slight to tell (touching the nose, it had
+  the fingertip nearer the camera than the knuckle). Unless that depth is definite, such a bone takes the
+  place on its line of sight that is farther from the camera. Fingers may come within 7 mm of the face,
+  the palm 18 mm.
 - **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
-  hidden; with a body in view that side's forearm is left out. Which hand it is comes from the hand
+  hidden; with a body in view that side's forearm is left out. Its palm is sized by its length and its width separately, and its finger
+  bones end on their landmarks' lines of sight like an arm's hand's do: on a captured frame (a finger on
+  the nose) the index fingertip went from 100 px off its landmark to 0. Which hand it is comes from the hand
   model's handedness, read as it stands (its "Right" was the person's right hand on a captured frame).
   A part is left out when any segment it hangs on has nowhere to be, or its tendons would be drawn out
   to wherever that segment last was.
