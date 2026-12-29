@@ -364,6 +364,33 @@ export function createRenderer(glCanvas) {
     applyZoom();
   }
 
+  // Where a part is in the picture as last drawn, as fractions of the whole canvas from its top left
+  // (whatever the zoom): its middle in the atlas, carried by the bone most of it hangs from
+  const spot = new THREE.Vector3();
+  function locate(id) {
+    const item = meshes.find((m) => m.id === id);
+    const [w, h] = size;
+    if (!item || !lastSolve || !w) return null;
+    if (!item.middle) {
+      const at = item.mesh.geometry.getAttribute('position');
+      const skin = item.mesh.geometry.getAttribute('skinIndex');
+      const weight = item.mesh.geometry.getAttribute('skinWeight');
+      const sum = [0, 0, 0];
+      const count = {};
+      for (let v = 0; v < at.count; v++) {
+        sum[0] += at.getX(v);
+        sum[1] += at.getY(v);
+        sum[2] += at.getZ(v);
+        for (let c = 0; c < 4; c++) count[skin.getComponent(v, c)] = (count[skin.getComponent(v, c)] ?? 0) + weight.getComponent(v, c);
+      }
+      item.middle = { at: sum.map((x) => x / at.count), bone: +Object.keys(count).sort((a, b) => count[b] - count[a])[0] };
+    }
+    spot.fromArray(item.middle.at).applyMatrix4(bones[item.middle.bone].matrixWorld);
+    const lens = camera.position.z; // (the camera looks down its axis from the picture's middle)
+    const near = lens / (lens - spot.z);
+    return [0.5 + ((spot.x - w / 2) * near) / w, 0.5 - ((spot.y - h / 2) * near) / h];
+  }
+
   // Turn the view: yaw about the body's vertical axis, pitch about the horizontal one (radians)
   function setView(yaw, pitch) {
     view.yaw = yaw;
@@ -374,5 +401,5 @@ export function createRenderer(glCanvas) {
   const eyes = () => lastSolve?.eyes && Object.fromEntries(Object.entries(lastSolve.eyes).map(([eye, v]) => [eye, Object.fromEntries(Object.entries(v).map(([k, n]) => [k, Math.round(n * 100) / 100]))]));
   // (whether the last frame's pose was the carried one: see guard.js)
   const held = () => !!lastSolve?.held;
-  return { ready, render, pick, setView, setZoom, eyes, held, get failure() { return failure; }, get count() { return meshes.length; } };
+  return { ready, render, pick, locate, setView, setZoom, eyes, held, get failure() { return failure; }, get count() { return meshes.length; } };
 }

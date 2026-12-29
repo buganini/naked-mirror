@@ -462,6 +462,7 @@ $('btnCopy').addEventListener('click', async () => {
 function draw(input, now) {
   const opts = options();
   renderer.render(canvas.width, canvas.height, input, opts, now / 1000, paused);
+  follow();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!opts.points) return;
   // (only the body's points say how visible they are; the hands' and the face's carry a zero there)
@@ -573,7 +574,10 @@ optView.addEventListener('change', () => setView(VIEWS[optView.value] ?? 0, 0));
 
 // ---------- Zoom ----------
 // The wheel (or a pinch on a trackpad) zooms in on the place under the pointer, up to 8 times, and
-// back out no further than the whole picture.
+// back out no further than the whole picture. Zooming in on a part of the body makes it the focus:
+// the picture then follows that part, easing it to the middle and keeping it there as the body moves
+// (a drag moves it off the middle, and it is kept there instead). Zoomed all the way out, there is none.
+let focus = null; // { id, x, y }: the part followed, and how far from the middle it is kept
 const zoom = { scale: 1, x: 0, y: 0 }; // the picture is drawn at scale, moved by (x, y) of the stage's size
 function setZoom(scale, x, y) {
   zoom.scale = Math.max(1, Math.min(8, scale));
@@ -586,11 +590,23 @@ function setZoom(scale, x, y) {
   const left = -zoom.x / zoom.scale;
   renderer.setZoom(zoom.scale, stage.classList.contains('mirror') ? 1 - left - 1 / zoom.scale : left, -zoom.y / zoom.scale);
 }
+function follow() {
+  const at = focus && zoom.scale > 1 && !drag?.pan && renderer.locate(focus.id);
+  if (!at) return;
+  if (stage.classList.contains('mirror')) at[0] = 1 - at[0];
+  const [x, y] = [0.5 + focus.x - at[0] * zoom.scale, 0.5 + focus.y - at[1] * zoom.scale];
+  if (Math.abs(x - zoom.x) + Math.abs(y - zoom.y) > 1e-4) setZoom(zoom.scale, zoom.x + (x - zoom.x) * 0.2, zoom.y + (y - zoom.y) * 0.2);
+}
 stage.addEventListener('wheel', (e) => {
   e.preventDefault();
   const rect = stage.getBoundingClientRect();
   const [px, py] = [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height];
   const scale = Math.max(1, Math.min(8, zoom.scale * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
+  if (scale <= 1) focus = null;
+  else if (scale > zoom.scale) {
+    const hit = pickAt(e);
+    if (hit) focus = { id: hit.id, x: 0, y: 0 };
+  }
   // the place under the pointer stays under it
   setZoom(scale, px - ((px - zoom.x) * scale) / zoom.scale, py - ((py - zoom.y) * scale) / zoom.scale);
 }, { passive: false });
@@ -617,6 +633,7 @@ stage.addEventListener('pointermove', (e) => {
     if (drag.pan) {
       const rect = stage.getBoundingClientRect();
       setZoom(zoom.scale, zoom.x + dx / rect.width, zoom.y + dy / rect.height);
+      if (focus) Object.assign(focus, { x: focus.x + dx / rect.width, y: focus.y + dy / rect.height });
     } else setView(view.yaw + dx * 0.01 * mirrored, view.pitch + dy * 0.01);
     hovered = null;
     tooltip.hidden = true;

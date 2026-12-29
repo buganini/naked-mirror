@@ -1189,3 +1189,8 @@ head tipped 26 degrees with the chest at 56, the head held up and looking ahead 
 - Flip camera is hidden in the demo. The Motion drop-down was meant to be hidden with the camera on,
   but `.controls label { display: inline-flex }` overrode `hidden`.
 - Zoomed in, a drag moves the picture (stopping at its edges); Shift-drag, or any drag at 1x, turns the view.
+- **Zoom focus.** Zooming in on a part of the body makes that part the focus: every frame the picture
+  eases (a fifth of the way) toward putting it in the middle, so it stays there as the body moves. A
+  drag moves it off the middle and it is kept at that offset; zooming in on another part changes the
+  focus; zoomed all the way out there is none. The part's place is its middle in the atlas carried by
+  the bone it is weighted to most (`locate` in scene.js), not a pixel read back from the canvas.
