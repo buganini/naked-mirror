@@ -174,7 +174,11 @@ export async function createRtmw(file) {
     // A point on the very edge of the crop is the model saying "somewhere past here", not a place
     const edge = (i) => ({ left: k[i * 3] < 1.5, right: k[i * 3] > IN_W - 2.5, top: k[i * 3 + 1] < 1.5, bottom: k[i * 3 + 1] > IN_H - 2.5 });
     const onEdge = (i) => Object.values(edge(i)).some(Boolean);
-    const found = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i);
+    // A foot's points count only when its ankle does: with the legs out of the picture the model still
+    // puts toes and heels somewhere, scoring up to 0.5 (seen on a raised hand and on an air conditioner)
+    const ankle = (i) => (i < 17 || i > 22 ? i : i < 20 ? 15 : 16);
+    const seen = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i);
+    const found = (i) => seen(i) && seen(ankle(i));
     const cut = { left: false, right: false, top: false, bottom: false };
     for (let i = 0; i < 133; i++) {
       if ((i >= 23 && i < HAND_L) || scores[i] < top * SHARE) continue;

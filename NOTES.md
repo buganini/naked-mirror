@@ -663,6 +663,17 @@ The crop was drawn from the body's points alone, with a third added all round; f
   frame's answer; frozen, the frame on screen is put through again so the two are one frame. Checked at
   the tracker (the picture comes back with its own answer and no other); not with the camera.
 
+A frame copied from the camera since (`s6`: the right forearm across the brow, the open hand beside the
+head, the face hidden from the face model) carried its picture, so that path works. On it RTMW3D is right:
+elbow, wrist on the crease, all 21 points on the hand; the left hand, out of the picture, comes back as a
+row on the picture's edge scoring 0.1–0.25 and is dropped. Replayed, the forearm lies over the forehead
+and not through the skull. One fault: two foot points scored 0.45–0.5, on the hand and on an air
+conditioner, with both ankles at 0.09–0.15. **A foot's points now count only when its ankle is found.**
+They had not reached the rig here (the heels and big toes it takes scored low) but they were in the box.
+
+Said by the user after trying both at the camera: MediaPipe's depth is the steadier. That agrees with the
+depth trial; RTMW3D's gain is where things are in the picture when a hand covers the face.
+
 Checked on `s1`, `s2`, `s4`, `s5` pasted at 1×, 0.6× and 0.45× onto a 1280×720 grey field (smaller, so the
 crop closes in on the person as it did in the report), each fed 30 times. `s2` at 0.6× and 0.45×: 16–17
 of the right hand's points on the crop's edge before, none after. Depth across the hand, in px: 231–275
