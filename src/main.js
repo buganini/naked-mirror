@@ -323,6 +323,10 @@ $('btnCopy').addEventListener('click', async () => {
     hands: lastResult.hands?.map(round) ?? null,
     handedness: lastResult.handedness ?? null,
     face: round(lastResult.face),
+    // the face model's expression scores, and what the rig made of the eyes (lids shut 0–1, brow and cheek
+    // movement toward the eye in millimetres)
+    blend: lastResult.blend ? Object.fromEntries(Object.entries(lastResult.blend).map(([name, score]) => [name, Math.round(score * 100) / 100])) : undefined,
+    eyes: renderer.eyes?.(),
     tracker: rtmwWanted ?? 'mediapipe',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,

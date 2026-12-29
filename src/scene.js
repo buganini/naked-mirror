@@ -339,5 +339,7 @@ export function createRenderer(glCanvas) {
     view.pitch = pitch;
   }
 
-  return { ready, render, pick, setView, get failure() { return failure; }, get count() { return meshes.length; } };
+  // (what the rig made of the eyes on the last frame, for Copy frame)
+  const eyes = () => lastSolve?.eyes && Object.fromEntries(Object.entries(lastSolve.eyes).map(([eye, v]) => [eye, Object.fromEntries(Object.entries(v).map(([k, n]) => [k, Math.round(n * 100) / 100]))]));
+  return { ready, render, pick, setView, eyes, get failure() { return failure; }, get count() { return meshes.length; } };
 }

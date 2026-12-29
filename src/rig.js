@@ -984,8 +984,9 @@ export function createRig(meta) {
       // Squeezing an eye shut is more than a blink: the ring of muscle round the eye socket (the orbital
       // part of orbicularis oculi) joins in, drawing the brow down and the cheek up toward the eye, while
       // a blink is the lids' part alone. So a squeeze is read off the brow and the cheek: how far they
-      // have closed on the eye from where they rest (millimetres on the skull), with the face model's
-      // squint score as a second opinion, and only as far as the eye is closed at all.
+      // have closed on the eye from where they rest (millimetres on the skull), and only as far as the eye
+      // is closed at all. (The face model's squint score is no help: it rises with any blink, and sits
+      // high all the time behind glasses.) What it found is kept in `out.eyes` for Copy frame.
       if (out.faceField) {
         const field = out.faceField;
         for (const [eye, cheek] of [['Right', 50], ['Left', 280]]) {
@@ -1001,9 +1002,8 @@ export function createRig(meta) {
             } else if (field.marks[c] === cheek) rise = field.moves[c * 3 + 2];
           }
           const closing = Math.max(brows ? drop / brows : 0, 0) + Math.max(rise, 0);
-          const seen = clamp((closing - 1.5) / 4, 0, 1);
-          const scored = clamp(((blend?.[`eyeSquint${eye}`] ?? 0) - 0.3) / 0.4, 0, 1);
-          out.angles[`squeeze${eye}`] = Math.max(seen, scored) * clamp((shut - 0.3) / 0.4, 0, 1);
+          out.angles[`squeeze${eye}`] = clamp((closing - 2.5) / 4, 0, 1) * clamp((shut - 0.3) / 0.4, 0, 1);
+          (out.eyes ??= {})[eye] = { shut, browDown: brows ? drop / brows : 0, cheekUp: rise };
         }
       }
       out.angles.jaw = open;
