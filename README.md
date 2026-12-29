@@ -15,6 +15,8 @@ The welcome card's **with** list chooses what finds the body and hands:
 - **MediaPipe** (the default) — its holistic model: one bundle (14 MB) that finds the body, then looks for the hands and the face where the body has them, so all three belong to the same person. It follows one person.
 - **RTMW3D-L** (experimental, **local build only**: greyed out on the published page) — one network for body, feet and hands with a depth for each point. With `make run` it is run by the page's own server, in native ONNX Runtime (CoreML on a Mac, CUDA or the CPU on Linux); served any other way it runs in the browser with ONNX Runtime Web on WebGPU (or the CPU without it), with the runtime from jsDelivr. The model is 230 MB, from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)), kept in `.cache/rtmw/`. Its training data includes sets limited to non-commercial use.
 
+- **RTMW3D-L 2D + bone-length depth** (experimental, local build only) — the same model for where the joints are in the picture, with its depth set aside: the body is taken as square to the camera, each arm joint stays on its line of sight with its bones at their lengths, and the hand's size picks between the two answers that leaves.
+
 With RTMW3D the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
 
 ## Features

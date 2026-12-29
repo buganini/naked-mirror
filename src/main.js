@@ -412,6 +412,8 @@ $('btnCopy').addEventListener('click', async () => {
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
     // the part of the picture RTMW3D was shown for this frame: x, y, width, height
     rtmwBox: lastResult.rtmw?.box?.map(Math.round),
+    // with depth by bone lengths: the body's distance, each hand's by its size, and which answers were taken
+    rtmwRules: lastResult.rtmw?.rules,
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
     image: shot?.image,
     mask: shot?.mask,

@@ -25,6 +25,9 @@ export const RTMW_MODELS = [
   // L in 32-bit only. X is half as fast again for the same published accuracy. The 16-bit files give a few points in a hundred a depth 5–80 cm off on a GPU, for a
   // fifth less time; the 8-bit ones run on the CPU whatever is asked for, at a frame a second.
   ['rtmw3d-l-fp32.onnx', 'RTMW3D-L (230 MB)'],
+  // The same model for where things are in the picture, with its depth thrown away and worked out
+  // from bone lengths instead (see `byRules` below)
+  ['rtmw3d-l-fp32.onnx#rules', 'RTMW3D-L 2D + bone-length depth (230 MB)'],
 ];
 
 const [IN_W, IN_H] = [288, 384];
@@ -111,7 +114,13 @@ async function inBrowser(file) {
   return { run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
 }
 
-export async function createRtmw(file) {
+// Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
+const BONE = { upperArm: 0.284, forearm: 0.248, thigh: 0.404, shank: 0.357, shoulders: 0.303, ears: 0.152, trunk: 0.511, palmWide: 0.08, palmLong: 0.095 };
+const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the rig takes it
+
+export async function createRtmw(choice) {
+  const [file, depthBy] = choice.split('#');
+  const rules = depthBy === 'rules';
   const model = (await onServer(file)) ?? (await inBrowser(file));
 
   const crop = document.createElement('canvas');
@@ -122,6 +131,109 @@ export async function createRtmw(file) {
   let perMetre = 0; // pixels to a metre at the person, kept steady across frames
   let busy = false;
   const had = { Left: false, Right: false }; // which hands were there last frame
+  const bent = { Left: null, Right: null }; // which way each arm's bones were taken to lean last frame
+  // How long each arm bone is on this person, as a share of the atlas's for a body of this size: the
+  // longest it has looked. People differ, and so does where a model puts a shoulder.
+  const grown = { Left: {}, Right: {} };
+
+  // Depth from the picture alone, for the `#rules` choice. The body is taken as a flat board square to
+  // the camera, as far off as its size in the picture says. Each arm joint stays on the line of sight
+  // through its point and each bone keeps its length, which leaves two places for the elbow (leaning at
+  // the camera or away) and two for the wrist from each: four arms. How big the hand looks says how far
+  // the wrist is, and the arm nearest that is taken; with no hand, the one reaching at the camera. The
+  // choice is kept until another is clearly better, so an arm near the changeover does not flap.
+  // Writes each point's depth in metres about the body's plane, nearer being negative.
+  function byRules(points, found, seen, w) {
+    const focal = w / 2 / Math.tan(HALF_VIEW);
+    const far = focal / perMetre; // the body's distance, metres
+    const ray = (i) => {
+      const r = [points[i][0] - w / 2, points[i][1] - tracker.height / 2, focal];
+      const l = Math.hypot(...r);
+      return r.map((v) => v / l);
+    };
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    // where on a line of sight a bone of this length from `from` can end: two places, or the nearest
+    // the line comes when it is out of reach
+    const ends = (from, r, length) => {
+      const along = dot(r, from);
+      const root = along * along - dot(from, from) + length * length;
+      if (root < 0) return [{ at: r.map((v) => v * along), short: Math.sqrt(-root) }];
+      return [-1, 1].map((sign) => ({ at: r.map((v) => v * (along + sign * Math.sqrt(root))), short: 0 }));
+    };
+    const px = (a, b) => Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]);
+    const told = { body: Math.round(far * 100) / 100 }; // what was decided, for a copied frame
+    // A bone is as long as it has ever looked (between 0.75 and 1.05 of the atlas's; a hand at the lens
+    // looks longer than any arm). It climbs a fifth of the way a frame and forgets very slowly.
+    const length = (side, bone, a, b) => {
+      const looks = Math.max(0.75, Math.min(1.05, px(a, b) / perMetre / BONE[bone]));
+      const was = grown[side][bone] || looks;
+      grown[side][bone] = looks > was ? was + (looks - was) * 0.2 : Math.max(looks, was * 0.9995);
+      return BONE[bone] * grown[side][bone];
+    };
+    for (let i = 0; i < 133; i++) points[i][2] = i >= FACE && i < HAND_L ? -0.07 : 0;
+    points[0][2] = -0.1; // the nose, eyes and mouth stand in front of the ears
+    points[1][2] = points[2][2] = -0.07;
+
+    for (const [name, shoulder, elbow, wrist, hand] of [['Left', 5, 7, 9, HAND_L], ['Right', 6, 8, 10, HAND_R]]) {
+      if (!found(elbow)) {
+        bent[name] = null;
+        continue;
+      }
+      const top = ray(shoulder).map((v, _, r) => (v * far) / r[2]);
+      const upperArm = length(name, 'upperArm', shoulder, elbow);
+      const forearm = found(wrist) ? length(name, 'forearm', elbow, wrist) : BONE.forearm;
+      const arms = [];
+      ends(top, ray(elbow), upperArm).forEach((e, ei) => {
+        if (!found(wrist)) return arms.push({ key: `${ei}`, e, w: e, cost: e.short + 0.03 * ei });
+        ends(e.at, ray(wrist), forearm).forEach((wr, wi) => arms.push({ key: `${ei}${wi}`, e, w: wr, cost: e.short + wr.short + 0.03 * ei + 0.05 * wi }));
+      });
+      let good = 0;
+      for (let i = 0; i < 21; i++) if (seen(hand + i)) good++;
+      if (found(wrist) && good >= 10) {
+        // A hand can look small for many reasons (edge-on, a fist) and big for one: it is near. So a hand
+        // more than 15% bigger than it would be at the body counts in full. Any other counts for a third,
+        // and only when the palm's width and length agree on how far it is, which is a palm seen flat.
+        const [wide, long] = [px(hand + 5, hand + 17) / BONE.palmWide, px(hand, hand + 9) / BONE.palmLong];
+        const flat = Math.min(wide, long) / Math.max(wide, long) > 0.8;
+        const handFar = focal / Math.max(wide, long);
+        const off = handFar / far - 1;
+        told[`${name} hand`] = Math.round(handFar * 100) / 100;
+        for (const arm of arms) arm.cost += Math.abs(arm.w.at[2] - handFar) * (off < -0.15 ? 1 : flat ? 0.3 : 0);
+      }
+      arms.sort((a, b) => a.cost - b.cost);
+      const kept = arms.find((arm) => arm.key === bent[name]);
+      const arm = kept && kept.cost <= arms[0].cost + 0.05 ? kept : arms[0];
+      bent[name] = arm.key;
+      // which answers were taken (0 the nearer, 1 the farther; elbow then wrist), and all of them in metres
+      told[name] = `${arm.key} of ${arms.map((a) => `${a.key}:${a.e.at[2].toFixed(2)}/${a.w.at[2].toFixed(2)}${a.e.short || a.w.short ? '!' : ''}`).join(' ')} | bones ${(upperArm / BONE.upperArm).toFixed(2)} ${(forearm / BONE.forearm).toFixed(2)}`;
+      // A bone that looks nearly its full length is taken as lying flat. A tenth out in its length, or in
+      // the body's scale, is enough to make a flat bone seem to lean by 0.44 of itself, so a lean counts
+      // from 0.3 of the bone's length and in full from 0.6.
+      const sure = (step, length) => {
+        const t = Math.max(0, Math.min(1, (Math.abs(step) / length - 0.3) / 0.3));
+        return step * t * t * (3 - 2 * t);
+      };
+      points[elbow][2] = sure(arm.e.at[2] - far, upperArm);
+      points[wrist][2] = points[elbow][2] + sure(arm.w.at[2] - arm.e.at[2], forearm);
+      // the fingers start at the wrist's depth and curl a little at the camera; the rig gives each bone
+      // its length and takes only the direction from here
+      for (let i = 0; i < 21; i++) points[hand + i][2] = points[wrist][2] - (i ? 0.006 * (((i - 1) % 4) + 1) : 0);
+    }
+    // Legs, without the lens: the knee forward of the hip and the ankle back from the knee
+    for (const [side, hip, knee, ankleAt, toes] of [['Left', 11, 13, 15, 17], ['Right', 12, 14, 16, 20]]) {
+      const lean = (bone, a, b) => {
+        const full = length(side, bone, a, b);
+        const step = Math.sqrt(Math.max(0, full * full - (px(a, b) / perMetre) ** 2));
+        const t = Math.max(0, Math.min(1, (step / full - 0.3) / 0.3)); // as for the arms
+        return step * t * t * (3 - 2 * t);
+      };
+      points[knee][2] = found(knee) ? -lean('thigh', hip, knee) : 0;
+      points[ankleAt][2] = points[knee][2] + (found(ankleAt) ? lean('shank', knee, ankleAt) : 0);
+      for (let i = 0; i < 3; i++) points[toes + i][2] = points[ankleAt][2];
+    }
+    for (let i = 0; i < 133; i++) points[i][2] = Math.max(-far * 0.8, Math.min(1, points[i][2]));
+    return told;
+  }
 
   const whole = (w, h) => {
     let [bw, bh] = [w, h];
@@ -207,7 +319,14 @@ export async function createRtmw(file) {
     // Pixels to a metre: each bone of known length says, from how long it looks and how far it leans
     // toward the camera. The middle answer is taken, and followed slowly.
     const says = [];
-    for (const [a, b, metres] of KNOWN) {
+    if (rules) {
+      // Without a depth to say how a bone leans, the scale is the largest of three things that only ever
+      // look too short: the shoulders, the ears, and the sides of the trunk
+      const across = (a, b, metres) => (found(a) && found(b) ? Math.hypot(points[a][0] - points[b][0], points[a][1] - points[b][1]) / metres : 0);
+      const most = Math.max(across(5, 6, BONE.shoulders), across(3, 4, BONE.ears), across(5, 11, BONE.trunk), across(6, 12, BONE.trunk));
+      if (most) says.push(most);
+    }
+    for (const [a, b, metres] of rules ? [] : KNOWN) {
       if (!found(a) || !found(b)) continue;
       const lean = points[a][2] - points[b][2];
       const flat = metres * metres - lean * lean;
@@ -218,6 +337,7 @@ export async function createRtmw(file) {
       const middle = says.sort((p, q) => p - q)[says.length >> 1];
       perMetre = perMetre ? perMetre + (middle - perMetre) * 0.1 : middle;
     }
+    const told = rules && perMetre ? byRules(points, found, seen, w) : undefined;
 
     const pose = POSE_FROM.map((i) => ({ x: points[i][0] / w, y: points[i][1] / h, z: perMetre ? (points[i][2] * perMetre) / w : 0, visibility: found(i) ? 0.95 : 0.1 }));
     // The same in metres about the middle of the hips, as MediaPipe's reconstruction is laid out
@@ -250,11 +370,12 @@ export async function createRtmw(file) {
       hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? (depth[i] * perMetre) / w : 0 })));
       handedness.push(name);
     }
-    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image } };
+    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image, rules: told } };
   }
 
   const tracker = {
-    file,
+    file: choice,
+    height: 0, // of the picture last fed
     // where the model runs, for the status line: 'WebGPU', 'CPU', or 'local server · CoreML'
     get where() {
       return model.where();
@@ -269,6 +390,7 @@ export async function createRtmw(file) {
     feed(source, w, h, picture) {
       if (busy) return;
       busy = true;
+      tracker.height = h;
       const began = performance.now();
       run(source, w, h, picture)
         .then((answer) => {

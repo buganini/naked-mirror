@@ -578,6 +578,41 @@ and the scale with the shoulders hidden — the three things rules cannot give. 
 replacement for MediaPipe's depth; it could be a check on it (a depth that agrees with neither answer of
 the bone lengths is wrong). Not built.
 
+### Built as an experimental choice
+
+Asked for after the above: **RTMW3D-L 2D + bone-length depth** in the welcome card's list (local build
+only), `byRules` in `src/rtmw.js`. RTMW3D-L for the 2D because it is the one 2D source here with the
+hands' points, which the rig needs and the rule for direction uses; RTMO-s has 17 points and no hands.
+
+- **Scale:** the body is a board square to the camera. Pixels to the metre is the largest of the
+  shoulders, the ears and the sides of the trunk against their atlas sizes (each only ever looks short),
+  followed slowly; the body's distance is the focal length over that (60° lens, as the rig has it).
+- **Arms, through the lens:** the shoulder is on the board; the elbow is where its line of sight meets a
+  sphere of the upper arm's length about the shoulder, and the wrist likewise from the elbow. Two answers
+  each, so four arms (or the line's nearest point when it does not reach).
+- **Which arm:** the nearer answers by default, by a few centimetres' preference. The hand's size gives
+  the wrist's distance: in full when the hand looks over 15% bigger than it would at the body, for a
+  third when it does not but the palm's width and length agree to a fifth (a palm seen flat), otherwise
+  not at all — a small-looking hand is as likely edge-on or a fist. The choice is kept until another is
+  better by 5 cm.
+- **Bone lengths are learnt:** each bone is as long as it has ever looked, between 0.75 and 1.05 of the
+  atlas's. Fixed atlas lengths put the demo figure's elbows 90 px behind it and its wrists 210 px (truth
+  −14 and −110): RTMW3D's shoulders and elbows on that figure are 0.8 of the atlas's upper arm apart, and
+  a bone a fifth short of what is expected reads as leaning by 0.6 of its length.
+- **Nearly flat is flat:** a lean under 0.3 of the bone's length is none, and counts in full from 0.6.
+- **Legs** without the lens: knee forward of the hip, ankle back from the knee, by the same square root,
+  lengths learnt the same way. **Head:** nose 10 cm and eyes 7 cm in front of the ears. **Fingers:** at
+  the wrist's depth, curling 6 mm a joint at the camera; the rig takes only their direction from this.
+- The copied frame carries `rtmwRules`: the body's distance, each hand's by its size, the answers offered
+  and the one taken.
+
+On the demo figure at eight moments (shoulders, elbows, wrists; px of depth): median 14, worst 31, against
+51 and 172 for RTMW3D's own depth on the same pictures; legs 17 and 58. On `s1`, `s2`, `s4`, `s5`, `s6`
+the answer is the same on every feed of a still, and `s1`, `s5`, `s6` replayed put the arm and hand on
+the person's. No true depth for those. Known to be wrong by construction: the shoulders' turn (always
+none), an elbow's direction (always forward, nothing in the picture says), and the scale when the
+shoulders are hidden or turned and the ears are too. Not tried with the camera.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
