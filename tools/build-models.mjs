@@ -43,7 +43,20 @@ async function download(file) {
 }
 
 mkdirSync(SRC, { recursive: true });
-for (const f of ['parts_list_e.txt', 'conventional_part_of.txt']) await download(f);
+for (const f of ['parts_list_e.txt', 'parts_list.txt', 'conventional_part_of.txt']) await download(f);
+
+// The atlas's own Japanese name for each part, by its id: parts_list.txt is parts_list_e.txt with the
+// kanji and kana beside the English. Where it gives alternatives, the first.
+const jaOf = new Map(readFileSync(join(SRC, 'parts_list.txt'), 'utf8').split(/\r?\n/).slice(1).filter(Boolean).map((l) => l.split('\t')).map(([id, , kanji]) => [id, kanji?.split(';')[0]]));
+// --names-only: put the names into a model already built, without the archive
+if (args.includes('--names-only')) {
+  const file = join(OUT, 'anatomy.json');
+  const built = JSON.parse(readFileSync(file, 'utf8'));
+  for (const part of built.parts) part.ja = jaOf.get(part.id);
+  writeFileSync(file, JSON.stringify(built));
+  console.log(`${built.parts.filter((part) => part.ja).length} of ${built.parts.length} parts named in Japanese`);
+  process.exit(0);
+}
 if (!existsSync(join(SRC, ARCHIVE))) {
   await download(`${ARCHIVE}.zip`);
   const sha = createHash('sha256').update(readFileSync(join(SRC, `${ARCHIVE}.zip`))).digest('hex');
@@ -567,7 +580,7 @@ for (const part of parts.sort((a, b) => a.name.localeCompare(b.name))) {
   const indices = n > 65535 ? new Uint32Array(part.tri.length) : new Uint16Array(part.tri.length);
   for (let i = 0; i < part.tri.length; i++) indices[i] = part.tri[i] - (i ? part.tri[i - 1] : 0);
   index.push({
-    id: part.id, name: part.name, kind: part.kind, region,
+    id: part.id, name: part.name, ja: jaOf.get(part.id), kind: part.kind, region,
     // how far the part lies from the bones on average (mm): deep muscles hug them, superficial ones do not
     depth: Math.round(depth * 10) / 10,
     vertices: n, triangles: part.tri.length / 3, wide: n > 65535,

@@ -86,7 +86,8 @@ const ZH = {
 };
 
 
-// Japanese, by the same keys
+// Japanese, by the same keys. Written from memory of the standard terms, and only a fallback: the model
+// carries the atlas's own Japanese name for every part (see `officialName` below).
 const JA = {
   // Skull and face
   'frontal bone': '前頭骨', 'parietal bone': '頭頂骨', 'occipital bone': '後頭骨', 'temporal bone': '側頭骨', 'sphenoid bone': '蝶形骨',
@@ -256,9 +257,17 @@ const translator = (T) => (label) => {
   return side ? `${T.words[side]}${base}` : base;
 };
 
+// The atlas's own names where the model carries them (BodyParts3D has Japanese), by label; the tables
+// above are then only for a part it does not name
+const OFFICIAL = { ja: new Map() };
+export function officialName(lang, label, name) {
+  if (name) OFFICIAL[lang]?.set(label, name);
+}
+const jaByTable = translator(TABLES.ja);
+
 export const LANGUAGES = {
   'zh-TW': { name: '繁體中文', translate: translator(TABLES['zh-TW']) },
-  ja: { name: '日本語', translate: translator(TABLES.ja) },
+  ja: { name: '日本語', translate: (label) => OFFICIAL.ja.get(label) ?? jaByTable(label) },
 };
 
 // The secondary language to offer by default: the browser's first preferred language that is not English

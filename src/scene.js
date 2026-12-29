@@ -3,6 +3,7 @@
 
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js';
 import { loadAnatomy } from './model.js';
+import { officialName } from './i18n.js';
 import { createRig } from './rig.js';
 import { muscleState } from './muscles.js';
 import { registerField, spreadField, boneFront } from './face.js';
@@ -230,6 +231,7 @@ export function createRenderer(glCanvas) {
       // nowhere to be (a tendon would otherwise be drawn out to wherever that segment was last)
       const hangsOn = [...tally.keys()].filter((i) => tally[i] > part.vertices * 0.02).map((i) => meta.segments[i].name);
       const { base, side } = splitName(part.name);
+      officialName('ja', side ? `${capital(base)} · ${side}` : capital(base), part.ja);
       return {
         mesh, part, material, pickMaterial, base, side,
         id: part.id, name: capital(base), label: side ? `${capital(base)} · ${side}` : capital(base),
