@@ -606,7 +606,25 @@ above 0.3 there; x and y in px of a 1280-wide frame, depth in mm.
 - **The depth trial above was run with the 16-bit file on WebGPU**, so some of the unsteady depth it found
   may be this and not the model. Not re-run with the 32-bit file.
 - CoreML's older NeuralNetwork format is as fast as MLProgram with the 32-bit file (29 ms); it was the
-  16-bit file that made it slow (161 ms). It is a far larger network, the crop is read back to the
+  16-bit file that made it slow (161 ms).
+
+### RTMW3D on the local server
+
+What came of the two findings above. The list now has RTMW3D-L in 32-bit only (the 16- and 8-bit files and
+the X size are gone), and `tools/serve.py` runs it when ONNX Runtime is installed for its Python, which
+`make run` arranges.
+
+- `GET /infer` says which models the server has; the page asks once, and uses the server when the file
+  is there, the browser otherwise (`?ep=webgpu` or `?ep=wasm` forces the browser).
+- `POST /infer?model=…` takes the 288×384 crop as RGBA bytes (442 kB) and answers with the 133 points and
+  scores as 32-bit floats. Plain HTTP on the same origin, so no WebSocket package and no cross-origin
+  headers. The first request loads the model, a few seconds.
+- Backends tried in order: CoreML (MLProgram format), CUDA, CPU. Only CoreML has been run; Linux is
+  written from the documentation and untested.
+- The server listens on `127.0.0.1` only.
+- Measured through `createRtmw` on `s1`–`s5` on the M2: 32–38 ms a frame for the whole round trip
+  (crop, send, CoreML, answer), against 96–104 ms in the browser on WebGPU, and the two give the same
+  points to the last digit (265 compared). Not tried with the camera: the pane used for testing has none. It is a far larger network, the crop is read back to the
   CPU for pre-processing, and MediaPipe's face model still runs beside it.
 - **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
   scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but
