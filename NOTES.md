@@ -521,6 +521,63 @@ licensed, no detector, and it knows when a joint is not there. It is still only 
 hands or face. **Not adopted**: the app stays on MediaPipe alone. The model file stays in `.cache/rtmo/` for
 later comparisons.
 
+## Experiment: depth guessed from 2D points
+
+Could a 2D model's points, the bone lengths and a few rules stand in for a model's depth? Two trials
+(`.cache/frames/tools/guess3d.mjs`, `guess3d_real.mjs`).
+
+**On the demo figure, whose depth is known.** Every arm and leg bone over 12 s of the animation; the depth
+step along a bone is √(length² − length seen²). The forearms point nearly straight at the camera there
+(86–103 px of depth in a 103 px bone). Error in px of a 1280-wide frame:
+
+| 2D points off by | bone length known | 5% off | 10% off |
+|---|---|---|---|
+| 0 px | 0 (p90 22) | 28 (51) | 45 (71) |
+| 10 px | 14 (53) | 21 (67) | 38 (82) |
+| 20 px | 19 (74) | 22 (83) | 29 (95) |
+
+(median, 90th percentile in brackets). For scale: RTMW3D's own depth put the left wrist 160 px wrong on
+the same figure. But this gives the size of the step only. "The far end of the bone is the nearer one"
+was right for 62% of the bones: the arms and thighs yes, the shanks no. And it is the kind case: no
+perspective to speak of, lengths exact.
+
+**On the six real frames**, right arm, through a pinhole (each joint on its line of sight, each bone its
+atlas length, shoulders taken as square to the camera and 0.303 m apart). Distance from the camera in
+metres:
+
+| Frame, 2D from | wrist by bone lengths | by the hand's size | tracker's own |
+|---|---|---|---|
+| `s1` MediaPipe | 0.39 or 0.52 | 0.65 | 0.46 |
+| `s1` RTMO-s | 0.25 or 0.54 | 0.65 | 0.39 |
+| `s2` MediaPipe | 0.53 or 0.89 | no hand | 0.54 |
+| `s2` RTMO-s | 0.39 or 0.78 | no hand | 0.47 |
+| `s4` MediaPipe | 0.23 or 0.62 | 0.45 | 0.32 |
+| `s4` RTMO-s | 0.15 or 0.58 | 0.45 | 0.27 |
+| `s5` MediaPipe | 0.35 or 0.71 | 0.38 | 0.54 |
+| `s5` RTMO-s | 0.40 or 0.81 | 0.38 | 0.60 |
+| `s6` RTMW3D | none: forearm 1.73× too long | 0.59 | 0.79 |
+
+(taking the elbow's nearer answer; its farther one gives two more for the wrist.) There is no true depth
+for these, so they can only be set against each other.
+
+- **Each bone has two answers**, toward the camera and away, and the picture does not say which. An arm
+  has four. The two for the wrist are 13–40 cm apart here.
+- **The hand's size is the one cue that picks**, and only for the wrist: on `s5` it agrees with the nearer
+  answer, on `s1` and `s4` it falls between the two (the elbow's other answer). Nothing picks for the elbow.
+- **It all hangs on the body's scale.** On `s6` the shoulders are at the bottom edge and half hidden, read
+  0.28 of the picture apart, which puts the body 1.2 m away, and then no forearm of that size can reach
+  from that elbow to that wrist. The hand's size says 0.59 m.
+- Without perspective the method fails exactly where depth matters: the forearm reaching at the lens looks
+  1.5 (`s1`) and 2.15 (`s6`) times its length.
+- Changing the 2D source (MediaPipe to RTMO-s) moves the answers by 5–15 cm.
+
+**What it means here.** The rig already works this way for everything but the choice of direction: joints
+stay on their lines of sight, bones keep their length, the hand's size sets the wrist's depth and the
+arm's length limits it. What the tracker's depth adds is which of the two answers, the shoulders' turn,
+and the scale with the shoulders hidden — the three things rules cannot give. So 2D plus rules is no
+replacement for MediaPipe's depth; it could be a check on it (a depth that agrees with neither answer of
+the bone lengths is wrong). Not built.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
