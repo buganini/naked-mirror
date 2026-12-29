@@ -1188,3 +1188,4 @@ head tipped 26 degrees with the chest at 56, the head held up and looking ahead 
   the camera's view offset, so it stays sharp. Picking still works in whole-picture pixels.
 - Flip camera is hidden in the demo. The Motion drop-down was meant to be hidden with the camera on,
   but `.controls label { display: inline-flex }` overrode `hidden`.
+- Zoomed in, a drag moves the picture (stopping at its edges); Shift-drag, or any drag at 1x, turns the view.

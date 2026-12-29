@@ -598,7 +598,8 @@ new MutationObserver(() => setZoom(zoom.scale, zoom.x, zoom.y)).observe(stage, {
 
 stage.addEventListener('pointerdown', (e) => {
   if (e.target.closest?.('button, a, input, select')) return;
-  drag = { x: e.clientX, y: e.clientY, moved: false };
+  // zoomed in, a drag moves the picture; with Shift held (or not zoomed) it turns the view
+  drag = { x: e.clientX, y: e.clientY, moved: false, pan: zoom.scale > 1 && !e.shiftKey };
   dragged = false;
 });
 window.addEventListener('pointerup', () => {
@@ -611,9 +612,12 @@ stage.addEventListener('pointermove', (e) => {
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-    drag = { x: e.clientX, y: e.clientY, moved: true };
+    drag = { ...drag, x: e.clientX, y: e.clientY, moved: true };
     const mirrored = stage.classList.contains('mirror') ? -1 : 1;
-    setView(view.yaw + dx * 0.01 * mirrored, view.pitch + dy * 0.01);
+    if (drag.pan) {
+      const rect = stage.getBoundingClientRect();
+      setZoom(zoom.scale, zoom.x + dx / rect.width, zoom.y + dy / rect.height);
+    } else setView(view.yaw + dx * 0.01 * mirrored, view.pitch + dy * 0.01);
     hovered = null;
     tooltip.hidden = true;
     return;
