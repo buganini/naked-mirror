@@ -882,3 +882,30 @@ half-beat turns and the fists bobbing at twice the beat (the guess) are gone. Th
 going out with the hand opening; the synthesized hand has one number for how closed it is, so no
 thumb meets a finger. Looked at as sixteen stills half a beat apart.
 
+### Captured instead of written
+
+"Why not just capture the motion?" (the user). Done: frames of four shots were drawn from the playing
+video to a canvas in the browser (640×360, every 0.04 s, 135 frames), handed to a page on this computer,
+and put through MediaPipe's pose model (pose_landmarker_heavy, fetched by that page for the purpose);
+only the landmarks were saved, to `.cache/frames/tools/capture.json`. The far shot (66.8–67.9, the
+singer about 60 px tall) gave nothing usable and the half-body one (82.4–84.1) has no legs, so the demo
+replays the two full-body shots, 68.04–69.00 and 60.80–61.92: 54 frames, 2.16 s, each fading into the
+next over 0.2 s either side of the join (`src/demo-motion.js`, built by `capbuild.mjs` beside the
+capture). Per shot: smoothed 1-2-1 in time, centred on the hips with the drift across the picture taken
+out, scaled to the demo's trunk; the fists and the face are still made up in `demo.js`.
+
+Two mistakes on the way, both of which were on disk for a few minutes and one of which the user saw as
+the figure "exploding": the pose landmarks' own z is several times too large at this scale (nose 0.48 of
+the picture's width in front of the hips), so depth comes from the model's metric landmarks instead
+(nose 0.14); and the first and last frames of each stretch belonged to the neighbouring shots, a jump of
+228 px in 10 ms, so they are trimmed (largest step now 13 px). Looked at as 24 frames of the page's own
+playback: an intact figure throughout. The phrase written by hand is gone.
+
+### MoveNet: flow through frames with nobody
+
+The user: neither the name nor any effect of the tracker showed. The list now says Lucas–Kanade. And
+the flow only filled single joints on a frame where MoveNet still had a body; on the frames it reported
+nobody at all, which is what the user described, nothing was carried. Now every point from the nose to
+the ankles is kept, and a nobody frame with four or more carried points is still somebody, for the same
+twelve frames. Not run on anything but the syntax check; not tried with the camera.
+

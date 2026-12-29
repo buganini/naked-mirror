@@ -344,16 +344,18 @@ export async function createRtmw(choice) {
     // puts toes and heels somewhere, scoring up to 0.5 (seen on a raised hand and on an air conditioner)
     const ankle = (i) => (i < 17 || i > 22 ? i : i < 20 ? 15 : 16);
     const scored = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i) && !tracker.blind?.has(i);
-    // A 2D model that stops finding a joint it had (shoulders to ankles): the joint is carried along with
-    // the picture under it, by optical flow from the last frame, for up to twelve frames. Not when the
+    // A 2D model that stops finding a point it had (nose to ankles): the point is carried along with
+    // the picture under it, by optical flow from the last frame, for up to twelve frames. That goes for a
+    // frame on which the model finds nobody at all, too: with four points or more carried there is still
+    // somebody. Not when the
     // patch cannot be followed there and back, moved more than a twentieth of the picture's width, or
     // ends up farther from its parent joint than the bone could reach.
     const carried = new Set();
     if (now) {
       const gone = top < (model.nobody ?? NOBODY);
       const scale = small.width / w;
-      for (let i = 5; i < 17 && !gone; i++) {
-        if (scored(i)) {
+      for (let i = 0; i < 17; i++) {
+        if (!gone && scored(i)) {
           kept.set(i, { x: points[i][0], y: points[i][1], age: 0 });
           continue;
         }
@@ -369,7 +371,10 @@ export async function createRtmw(choice) {
         kept.set(i, { x: to[0], y: to[1], age: was.age + 1 });
         carried.add(i);
       }
-      if (gone) kept.clear();
+      if (gone && carried.size < 4) {
+        carried.clear();
+        kept.clear();
+      }
       before = now;
     }
     const seen = (i) => carried.has(i) || scored(i);
@@ -380,7 +385,7 @@ export async function createRtmw(choice) {
       const at = edge(i);
       for (const side in cut) cut[side] ||= at[side];
     }
-    if (top < (params.has('rtmwmin') ? NOBODY : (model.nobody ?? NOBODY))) {
+    if (top < (params.has('rtmwmin') ? NOBODY : (model.nobody ?? NOBODY)) && !carried.size) {
       box = null;
       return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image } };
     }
