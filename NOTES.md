@@ -142,6 +142,22 @@ resized as the face has. The badge says `pose held` while that goes on, and Copy
 - The chest does not roll with the shoulder line; a raised shoulder is the collarbone and shoulder blade
   swinging about the breastbone.
 
+### The lean is a square root
+
+The trunk's lean in depth comes from how much shorter than its length it looks, and `sqrt(true² − seen²)`
+is wildly sensitive near upright: half a percent short is a 6° lean. In the demo the runner's body scale
+breathes by 0.65% with each step, the learnt trunk length sat on the peaks of that, and so the trunk read
+0–0.9% short on every stride: the chest rocked about 4° back and forth twice a second, and the breastbone,
+which is the part of the rib cage furthest from the spine, bobbed up and down on it (3 px of jerk against
+the spine; the spine itself moved smoothly, which is why it looked like the sternum alone was shaking).
+
+- A shortfall under 1% is no lean at all, and it counts in full only from 5% (smoothstep between).
+- The learnt trunk length climbs toward a longer reading a twentieth of the way per frame instead of
+  jumping to it, so it no longer rides the peaks of a wobbling reading.
+
+After: chest pitch swing in the demo 0.0°, sternum against the spine 0.01 px of jerk. Captured frames are
+unchanged (in most the hips are out of the picture, where there is no lean anyway).
+
 ## Head and face
 
 - **Where and which way:** from five landmarks fixed to the skull — forehead (10), bridge of the nose
@@ -395,6 +411,12 @@ Errors on the captured frames after the changes above (pixels in a 1280 × 720 f
 | Middle fingertip | 91–157 | 20–24 |
 | Chin (front-on) | 32 | 13 |
 
+### Test data kept locally
+
+Captured frames live in `.cache/frames/` (git-ignored, never committed): `<name>.json` is a Copy frame
+without its pictures, `<name>.jpg` and `<name>.mask.jpg` are the picture and silhouette of the frames that
+carried them (`s1`–`s4`), and `tools/` holds the scripts used above, each taking the repo path first.
+
 ## Known limits
 
 - The upper arm is often held at its shortest allowed length (0.8): the elbow's depth is still poor.
@@ -436,6 +458,27 @@ What this changes elsewhere:
 - `src/guard.js` checked the pose against a face found on its own. The face now comes from where the pose
   has the head, so it is a weaker second opinion than the figures under *When the pose model is wrong* show.
 - The pose model inside the bundle is not named; the whole bundle is smaller than the heavy pose model was.
+
+## Experiment: MoveNet's 2D against MediaPipe's
+
+Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the
+1280-wide frame), single-pose Lightning (192) and Thunder (256), float16, with a second pass cropped round
+the first pass's keypoints. Difference from MediaPipe's landmark, in px of the 1280-wide frame:
+
+| | Lightning | Thunder |
+|---|---|---|
+| nose, eyes, ears (20) | median 22, worst 76 | median 20, worst 75 |
+| shoulders (8) | median 46, worst 107 | median 38, worst 92 |
+| elbows and wrists (6) | median 56, worst 205 | median 65, worst 75 |
+
+By eye on the pictures: on eyes and nose the two agree; on the ears MoveNet sits on the ear where MediaPipe
+sits further out. On a wrist seen side-on the three agree to a few px. On a hand held up to the lens
+MediaPipe's wrist is a palm's length into the hand and its elbow halfway down the forearm, while MoveNet's
+wrist is on the wrist crease — but there MoveNet's own scores are 0.1–0.55 and Lightning put the elbow on
+the shoulder. Neither is ground truth, and four frames of one person at a desk settle nothing about
+accuracy; what they do show is that MoveNet is no better where the rig has trouble (a hand near the lens,
+an arm mostly out of the picture), gives no depth, no hands and no face, and would be a second model to
+download. Not adopted.
 
 ## Experiment: RTMW3D
 

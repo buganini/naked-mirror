@@ -471,11 +471,24 @@ export function createRig(meta) {
     const facing = SL0[0] >= SR0[0] ? 1 : -1; // +1: chest toward the camera
     const flat = [shoulders0[0] - hips[0], shoulders0[1] - hips[1], 0];
     const seenTorso = len(flat);
-    state.lengths.torso = Math.max(clamp(seenTorso / (atlasTorso * k), 0.85, 1.4), (state.lengths.torso ?? 1) * 0.9995);
+    // The trunk's own length is learnt as the longest it has looked lately. It used to jump straight to any
+    // longer reading, so it sat on the peaks of a reading that wobbles (the scale breathes by half a
+    // percent as the demo's runner bounces) and the trunk came out a little short on every frame between
+    // them. Now it climbs toward a longer reading a twentieth of the way each frame.
+    const looks = clamp(seenTorso / (atlasTorso * k), 0.85, 1.4);
+    const learnt = state.lengths.torso ?? looks;
+    state.lengths.torso = looks > learnt ? learnt + (looks - learnt) * 0.05 : Math.max(looks, learnt * 0.9995);
     const trueTorso = atlasTorso * k * state.lengths.torso;
     const back = hipsSeen && shoulders0[2] * facing < -0.12 * w;
     // (the reconstruction already says how far forward the shoulders are)
-    const lean = body ? (hipsSeen ? shoulders0[2] : 0) : !hipsSeen || seenTorso >= trueTorso ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * facing * (back ? -1 : 1);
+    // The lean is the square root of a shortfall, so near upright it is wildly sensitive: a trunk seen half
+    // a percent short of its length would lean 6 degrees, and the demo's runner, whose trunk sways a
+    // little from side to side and so changes length by that much, had its chest rocking 4 degrees
+    // with every step, the breastbone bobbing up and down on it. A shortfall under 1% is no lean at all,
+    // and it counts in full only from 5%.
+    const short = 1 - seenTorso / trueTorso;
+    const sure = clamp((short - 0.01) / 0.04, 0, 1);
+    const lean = body ? (hipsSeen ? shoulders0[2] : 0) : !hipsSeen || short <= 0 ? 0 : Math.sqrt(trueTorso * trueTorso - seenTorso * seenTorso) * sure * sure * (3 - 2 * sure) * facing * (back ? -1 : 1);
     const shoulders = place(shoulders0, lean);
     // Landmarks above the hips keep their own depth differences but ride on the leaning trunk
     const lift = shoulders[2] - shoulders0[2];
