@@ -136,6 +136,19 @@ function toZhTW(label) {
 export const LANGUAGES = { 'zh-TW': { name: '繁體中文', translate: toZhTW } };
 
 // The secondary language to offer by default: the browser's first preferred language that is not English
+// The words on the layer and region menus, which name what the hover names belong to
+const MENU_WORDS = {
+  'zh-TW': {
+    Video: '影像', Bones: '骨骼', Cartilage: '軟骨', Muscles: '肌肉', 'Ligaments & tendons': '韌帶與肌腱', Landmarks: '特徵點',
+    'Arms & hands': '手臂與手', Torso: '軀幹', 'Legs & feet': '腿與腳', Face: '臉',
+  },
+};
+// A menu word with the second language after it in brackets, as part names are shown
+export function menuWord(word, lang) {
+  const other = MENU_WORDS[lang]?.[word];
+  return other ? `${word} (${other})` : word;
+}
+
 export function detectLanguage() {
   for (const tag of navigator.languages ?? [navigator.language]) {
     if (/^zh\b/i.test(tag)) return 'zh-TW';

@@ -1,6 +1,6 @@
 import { createRenderer } from './scene.js';
 import { demoFrame, DEMO_SIZE } from './demo.js';
-import { LANGUAGES, detectLanguage, withSecondary, partType } from './i18n.js';
+import { LANGUAGES, detectLanguage, withSecondary, partType, menuWord } from './i18n.js';
 import { RTMW_MODELS, createRtmw } from './rtmw.js';
 
 const MP_VERSION = '0.10.14';
@@ -380,9 +380,16 @@ const langSelect = $('optLang');
 for (const [code, { name }] of Object.entries(LANGUAGES)) langSelect.add(new Option(name, code));
 const savedLang = localStorage.getItem('secondaryLanguage');
 langSelect.value = savedLang !== null && (savedLang === '' || LANGUAGES[savedLang]) ? savedLang : detectLanguage();
+// The layer and region menus carry the second language too. Each label's English is kept from the page.
+const menuLabels = [...document.querySelectorAll('.menu label')].map((label) => ({ node: label.lastChild, word: label.textContent.trim() }));
+function showMenuWords() {
+  for (const { node, word } of menuLabels) node.textContent = ` ${menuWord(word, langSelect.value)}`;
+}
+showMenuWords();
 langSelect.addEventListener('change', () => {
   localStorage.setItem('secondaryLanguage', langSelect.value);
   showSelection();
+  showMenuWords();
 });
 
 // ---------- Hover and selection ----------
