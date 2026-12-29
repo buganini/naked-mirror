@@ -854,3 +854,20 @@ with the camera. All of this is in `src/rtmw.js`; MediaPipe's path is untouched.
   takes the wrist from MediaPipe's hand model, which covers most of that.
 - MMPose has no other whole-body 3D model, and nothing newer than RTMW3D (mid 2024). Its 2D whole-body
   models (RTMW, DWPose) are more accurate in the picture but give no depth.
+
+## Demo animation, after the video's full-body shots
+
+The user's verdicts in order: the first rework (a sixteen-beat phrase of gestures from the half-body
+shots) lost the side-to-side move; with a plain two-arm swing put back, "the hands do not only go left
+and right, and the rhythm is wrong: part of it speeds up"; and to look at the full-body movement only.
+The video has the whole singer for about a second at a time (60.7–61.8, 66.8–67.9 far off, 68.0–69.1).
+68.0–69.1 read frame by frame, 27 frames: the body is turned some 45° to one side and held for about
+0.35 s, goes through the front in about 0.2 s, and is held on the other side; the weight goes with it
+onto a bent knee; the elbows stay in, forearms forward, fists at the waist riding round with the turn,
+the arm on the side turned to a little more open. So the demo now turns the chest (0.6 rad, hips half,
+head 0.7 of it) instead of sliding the fists across, and the fists bob in turn at twice the beat.
+
+The bar — two slow turns, then three a half-beat apart and a hold, mirrored for the next four beats — is
+a guess at the "part speeds up": no shot is long enough to show a bar. Looked at as sixteen stills a
+quarter-beat apart; the gestures (flick, hands up, arms wide) are gone from the demo.
+
