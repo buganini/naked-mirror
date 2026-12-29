@@ -24,18 +24,22 @@ function synthHand(wrist, d, n, size, curl, mirror = false) {
   // Thumb: out to the side when open, wrapped across the front of the fingers in a fist
   const lm = [pt(0, 0), pt(0.25, -0.3), pt(mixc(0.5, 0.52), mixc(-0.62, -0.55), 0.1 * curl), pt(mixc(0.74, 0.82), mixc(-0.84, -0.38), 0.3 * curl), pt(mixc(0.94, 0.9), mixc(-0.98, -0.05), 0.4 * curl)];
   const side = [-0.38, -0.12, 0.12, 0.36];
-  const mcp = [0.95, 1.0, 0.95, 0.86];
-  const fl = [0.95, 1.05, 0.98, 0.8];
+  // Knuckle heights and finger bones in the atlas hand's proportions (of wrist to middle knuckle). The
+  // rig draws each finger bone at the atlas's length on the line of sight through its landmark, so
+  // bones given shorter than that (they were, by a quarter) were leant toward the camera or away to
+  // make up the difference, each finger its own way.
+  const mcp = [1.04, 1.0, 0.92, 0.82];
+  const bones = [[0.53, 0.31, 0.23], [0.59, 0.37, 0.23], [0.55, 0.37, 0.2], [0.44, 0.27, 0.2]];
   for (let f = 0; f < 4; f++) {
     let along = mcp[f];
     let out = 0;
     let bend = 0;
     lm.push(pt(along, side[f]));
     // each joint bends a further 85 degrees in a fist, so the fingers roll into the palm
-    [0.42, 0.26, 0.2].forEach((seg) => {
+    bones[f].forEach((seg) => {
       bend += curl * 1.5;
-      along += seg * fl[f] * Math.cos(bend);
-      out += seg * fl[f] * Math.sin(bend);
+      along += seg * Math.cos(bend);
+      out += seg * Math.sin(bend);
       lm.push(pt(along, side[f], out));
     });
   }

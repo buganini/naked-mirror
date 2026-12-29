@@ -1054,3 +1054,14 @@ bone at one length. What went wrong on the way, and what it took:
 Checks kept in `.cache/frames/tools/`: `joints.mjs` (joint angles and bone lengths of the landmarks),
 `flip.mjs` (largest turn of a segment between frames), `gap.mjs` (gaps at joints), `ankle.mjs`.
 
+### Demo: fingers bent the wrong way, each by a different amount
+
+The user: the fingers bend the wrong way, and the four differ a lot. The landmarks themselves curl
+toward the palm (checked on a fist in front of the belly: tips go away from the camera, toward the
+body). The cause was length. The rig draws each finger bone at the atlas's length on the line of
+sight through its landmark; the demo's finger bones were a quarter shorter than the atlas's (index
+0.40/0.25/0.19 of the palm against 0.53/0.31/0.23), so every bone was leant toward the camera or away
+to make up the difference. Drawn bones were 16 to 39 degrees off their landmarks, and the drawn bend
+of the four fingers ran from 74 to 92 degrees on one hand for a given 102. With the atlas's knuckle
+heights and bone lengths: 8 to 18 degrees off, bend 103 to 106 on all eight fingers. The thumb is
+as it was. Check: `.cache/frames/tools/fingers.mjs`.
