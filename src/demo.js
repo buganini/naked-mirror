@@ -162,12 +162,14 @@ function rickRoll(t) {
 
   const lengths = CLIPS.map((clip) => clip.length / FPS);
   const total = lengths.reduce((a, b) => a + b, 0);
-  // The hands, as the video has them: fists through the first shot; flung open as the second begins,
-  // and closed again a little past its middle. (Read off the video by eye; the capture has no fingers.)
+  // The hands, as the video has them, frame by frame: fists through the first shot. The second begins
+  // with them flung open, and they stay open for half a second; then they close slowly as the arms
+  // come in, over another half second, and only to a loose fist, which tightens toward the loop's end.
+  // (Read off the video by eye; the capture has no fingers.)
   const ramp = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
   const within = ((t % total) + total) % total;
-  const open = ramp((within - lengths[0] + 0.08) / 0.16) * (1 - ramp((within - lengths[0] - 0.55) / 0.22));
-  const grip = 0.8 - 0.7 * open;
+  const second = within - lengths[0]; // seconds into the second shot
+  const grip = 0.8 - 0.7 * ramp((second + 0.15) / 0.25) + 0.45 * ramp((second - 0.45) / 0.5) + 0.25 * ramp((within - total + 0.25) / 0.25);
   // a shot's numbers at a time within it, between its frames
   const read = (clip, when) => {
     const f = Math.min(clip.length - 1, Math.max(0, when * FPS));

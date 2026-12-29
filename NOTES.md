@@ -1065,3 +1065,9 @@ to make up the difference. Drawn bones were 16 to 39 degrees off their landmarks
 of the four fingers ran from 74 to 92 degrees on one hand for a given 102. With the atlas's knuckle
 heights and bone lengths: 8 to 18 degrees off, bend 103 to 106 on all eight fingers. The thumb is
 as it was. Check: `.cache/frames/tools/fingers.mjs`.
+
+The user: better, but one fist closes too fast. The video frame by frame (every 0.08 s from 60.76):
+hands open from 60.84 to 61.24, coming in half-closed at 61.32 to 61.40, loose fists from 61.48 on,
+never tight in this shot. I had closed them in 0.22 s to a tight fist. Now: open for the first 0.45 s
+of the second shot, closing over 0.5 s to a loose fist (0.55), tightening to 0.8 in the last quarter
+second before the loop starts over; the opening at the join takes 0.25 s instead of 0.16.
