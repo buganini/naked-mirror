@@ -1141,3 +1141,17 @@ rig's output, `.cache/frames/tools/neckbend.mjs`):
   of it. Bend at the bottom: 32 degrees, the face looking ahead and a little down.
 - In every motion the neck was 126 mm long, the quarter over its 101 mm that the rig allows: the
   face was put 126 above the shoulders' middle. At 109 the neck comes out 101 to 103 mm standing.
+
+### Split squat after a how-to the user linked; the pistol squat's neck again
+
+- **Bulgarian split squat.** In the how-to the arms are folded in front of the chest with the hands
+  in fists, the bench is at knee height, and at the bottom the front thigh is level and the rear knee
+  is just off the floor. The demo had the arms hanging and open hands. Now: fists (0.85) held as a
+  guard at the breastbone, thumbs toward the chin, palms facing each other and the chest; the bench
+  at 200 (was 235); the hips travel 205 (was 190), which leaves the rear knee about 120 mm off the
+  floor at the bottom.
+- **Pistol squat, neck.** The user: still not right. Seen from the side with the muscles off, the neck
+  left a nearly level chest at a sharp angle and the skull was tipped the other way on top of it. The
+  head had been put along 0.75 of the trunk's lean, while the rig tips the chest about 1.4 times that
+  lean. Now the trunk leans 0.7 rad (chest 56 degrees), the neck leaves the chest along 1.1 of the
+  lean and the face nods 0.6 of it: bend from chest to head 25 degrees, shared along the neck.

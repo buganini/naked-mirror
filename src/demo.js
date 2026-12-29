@@ -369,13 +369,16 @@ function pistolSquat(t) {
   // (at the bottom the thigh lies on the calf: the knee closed to 35 degrees, well in front of the toes,
   // the hips 90 above the ankle and 98 behind it)
   const hips = { x: dir * 40 * over, y: -427.8 + 338 * deep, z: -98 * deep };
-  const lean = 0.8 * deep; // the trunk's lean forward, radians
+  const lean = 0.7 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
-  // The neck carries on from the leaning chest and bends back only part of the way to upright, and the
-  // face looks ahead and a little down: with the head held level over a chest tipped 64 degrees the
-  // neck was bent back 56, about all a neck has.
-  const nod = 0.55 * lean;
-  const head = add(chest, { x: 0, y: -Math.cos(lean * 0.75), z: Math.sin(lean * 0.75) }, NECK);
+  // The neck. The rig tips the chest about 1.4 times as far as the line from hips to shoulders (the
+  // lower back takes up the rest), 56 degrees at the bottom. The neck carries on from that chest,
+  // curving back a little (1.1 of the lean), and the head is held back a little more again (0.6), so
+  // the face looks ahead and down: the bend from chest to head is shared along the neck, about 12
+  // degrees at its base and 20 under the skull. Held level, the head was bent back 56 degrees on a
+  // neck that left the chest at a sharp angle.
+  const nod = 0.6 * lean;
+  const head = add(chest, { x: 0, y: -Math.cos(lean * 1.1), z: Math.sin(lean * 1.1) }, NECK);
   set(0, add(head, { x: 0, y: 20, z: 70 }));
   set(7, add(head, { x: 42, y: 0, z: 0 }));
   set(8, add(head, { x: -42, y: 0, z: 0 }));
@@ -469,7 +472,7 @@ function bulgarianSplitSquat(t) {
   const at = t % REP;
   const deep = ease(at / 1.8) * (1 - ease((at - 2.2) / 1.6)); // 0 at the top, 1 at the bottom
 
-  const hips = { x: 0, y: -372 + 190 * deep, z: 0 };
+  const hips = { x: 0, y: -372 + 205 * deep, z: 0 };
   const lean = 0.1 + 0.15 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
   const head = add(chest, { x: 0, y: -1, z: 0.05 }, NECK);
@@ -491,20 +494,23 @@ function bulgarianSplitSquat(t) {
   const hands = [];
   for (const side of [1, -1]) { // the figure's left, then its right
     const [sh, el, wr, hip, knee, ankle, heel, toe] = side === 1 ? [11, 13, 15, 23, 25, 27, 29, 31] : [12, 14, 16, 24, 26, 28, 30, 32];
-    // Arms hanging, a little bent, swinging forward a little on the way down
+    // Arms folded in front of the chest, hands together at the breastbone, as in the how-to the user
+    // linked; they stay there through the rep
     const S = add(chest, { x: side * BODY.shoulders / 2, y: 0, z: 0 });
-    const lift = 0.05 + 0.25 * deep;
-    const upper = norm({ x: side * 0.1, y: Math.cos(lift), z: Math.sin(lift) });
-    const fore = norm({ x: -side * 0.05, y: Math.cos(lift + 0.35), z: Math.sin(lift + 0.35) });
+    const upper = norm({ x: side * 0.15, y: Math.cos(lean + 0.25), z: Math.sin(lean + 0.25) });
     const E = add(S, upper, BODY.upperArm);
+    const meet = add(chest, { x: side * 18, y: 60 * Math.cos(lean), z: 120 + 60 * Math.sin(lean) }); // where the hands meet
+    const fore = norm({ x: meet.x - E.x, y: meet.y - E.y, z: meet.z - E.z });
     const Wr = add(E, fore, BODY.forearm);
     set(sh, S);
     set(el, E);
     set(wr, Wr);
-    const up = fore.y * 0.5 - fore.z * 0.866;
-    const across = norm({ x: -fore.x * up, y: 0.5 - fore.y * up, z: -0.866 - fore.z * up });
+    // Fists, held as a guard is: thumbs toward the chin, so the little-finger side is down and forward,
+    // and the palms face each other and the chest
+    const up = fore.y * 0.6 + fore.z * 0.8;
+    const across = norm({ x: -fore.x * up, y: 0.6 - fore.y * up, z: 0.8 - fore.z * up });
     const wrist = seen(Wr);
-    hands.push(synthHand(wrist, fore, across, 46, 0.3, side === -1).map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - wrist.z) / W })));
+    hands.push(synthHand(wrist, fore, across, 46, 0.85, side === -1).map((p) => ({ x: p.x / W, y: p.y / H, z: -(p.z - wrist.z) / W })));
 
     const Hp = add(hips, { x: side * BODY.hips / 2, y: 0, z: 0 });
     set(hip, Hp);
@@ -517,7 +523,7 @@ function bulgarianSplitSquat(t) {
       set(toe, { x: A.x + side * 6, y: A.y + 39, z: A.z + 96 });
     } else {
       // The rear leg: the instep on the bench behind, toes pointing back, the knee dropping toward the ground
-      const A = { x: side * 55, y: -235, z: -300 };
+      const A = { x: side * 55, y: -200, z: -300 }; // on a bench at knee height
       const K = leg(Hp, A, { x: 0, y: 1, z: 0.3 });
       const shank = norm({ x: A.x - K.x, y: A.y - K.y, z: A.z - K.z });
       // The foot hangs from the shank the way an ankle lets it: built as a standing foot is (heel below
