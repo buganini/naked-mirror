@@ -1155,3 +1155,11 @@ rig's output, `.cache/frames/tools/neckbend.mjs`):
   head had been put along 0.75 of the trunk's lean, while the rig tips the chest about 1.4 times that
   lean. Now the trunk leans 0.7 rad (chest 56 degrees), the neck leaves the chest along 1.1 of the
   lean and the face nods 0.6 of it: bend from chest to head 25 degrees, shared along the neck.
+
+The user, with a frame at the bottom (demo 9.017): the neck is still not reasonable. Seen from the
+side with the muscles off, the neck ran forward from the chest almost level and the skull hung in
+front of it, chin on the breastbone: neck 82 mm of its 101. The face's middle had been put on one
+line from the shoulders, and with the head nodding the skull's base, which is behind and below the
+face, was pushed down the neck. Now the neck is placed first (0.9 of the lean, 0.58 of the height)
+and the face above the skull's base along the head's own nod (0.45 of the lean): neck 99 to 110 mm,
+head tipped 26 degrees with the chest at 56, the head held up and looking ahead and a little down.

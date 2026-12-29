@@ -372,13 +372,15 @@ function pistolSquat(t) {
   const lean = 0.7 * deep; // the trunk's lean forward, radians
   const chest = add(hips, { x: 0, y: -Math.cos(lean), z: Math.sin(lean) }, BODY.torso);
   // The neck. The rig tips the chest about 1.4 times as far as the line from hips to shoulders (the
-  // lower back takes up the rest), 56 degrees at the bottom. The neck carries on from that chest,
-  // curving back a little (1.1 of the lean), and the head is held back a little more again (0.6), so
-  // the face looks ahead and down: the bend from chest to head is shared along the neck, about 12
-  // degrees at its base and 20 under the skull. Held level, the head was bent back 56 degrees on a
-  // neck that left the chest at a sharp angle.
-  const nod = 0.6 * lean;
-  const head = add(chest, { x: 0, y: -Math.cos(lean * 1.1), z: Math.sin(lean * 1.1) }, NECK);
+  // lower back takes up the rest), 56 degrees at the bottom, and someone squatting keeps their head up
+  // and looks ahead. So the neck leaves the chest bent back from it (0.9 of the lean, 36 degrees from
+  // upright) and the head is held back further (it nods 0.45 of the lean). The face's middle is not
+  // on the neck's line: it is above the skull's base, and goes round with the head's nod, so the neck
+  // and the head are placed one after the other. (Put on one line from the shoulders, a nodding head
+  // had its skull base pushed down the neck: 82 mm of a 101 mm neck, the chin on the breastbone.)
+  const nod = 0.45 * lean;
+  const skull = add(chest, { x: 0, y: -Math.cos(lean * 0.9), z: Math.sin(lean * 0.9) }, NECK * 0.58);
+  const head = add(skull, { x: 0, y: -Math.cos(nod), z: Math.sin(nod) }, NECK * 0.42);
   set(0, add(head, { x: 0, y: 20, z: 70 }));
   set(7, add(head, { x: 42, y: 0, z: 0 }));
   set(8, add(head, { x: -42, y: 0, z: 0 }));
