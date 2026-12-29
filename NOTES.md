@@ -955,3 +955,16 @@ not there at all.
 The user: keep the model just removed, marked (NG), and MoveNet likewise. RTMO-s is back in the list
 (the commit that removed it, undone) and both labels end in "(NG)"; the README says why for each.
 
+### Demo: the head did not turn, then came and went
+
+"Still no turn of the head": the rig takes the head's turn from the face landmarks' depth (the sides of
+the face against each other), not from the pose's nose and ears, and the made-up face had no depth at
+all, so it always faced front. `synthFace` now gives its points a depth as on a rounded head (middle 55
+in front, sides 20 behind) and turns them by the head's angle, which is the captured reading × 1.5 held
+to ±0.7 rad. Seen in the page: the head turns to either side during the loop.
+
+"The head goes forward and back": the trunk's lean toward the camera still followed a (slow) reading of
+the shoulders' depth, 0 to 30 px, and the head rides on the chest. It is a fixed 12 px now; the
+shoulders' middle is at one depth at every 10 ms of the loop. In 24 frames of playback the head keeps
+its size.
+

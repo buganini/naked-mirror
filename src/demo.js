@@ -47,7 +47,9 @@ const LEFT_EYE = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 38
 const LIPS_OUTER = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 const LIPS_INNER = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
 
-function synthFace(t, shift, drop = 0) {
+// `yaw` turns the face about the head's upright axis: the points are given a depth, as on a rounded
+// head (the middle of the face in front, the sides behind), and turned with it.
+function synthFace(t, shift, drop = 0, yaw = 0) {
   const wave = (speed, phase) => Math.max(0, Math.sin(t * speed + phase));
   const smile = wave(1.1, 0);
   const jaw = wave(0.8, 2) * 0.8;
@@ -59,7 +61,12 @@ function synthFace(t, shift, drop = 0) {
   const a = 78;
   const b = 100;
   const lm = Array.from({ length: 478 }, () => ({ x: 0, y: 0 }));
-  const set = (i, x, y) => (lm[i] = { x: (HEAD.x + (x - C.x) * HEAD.k) / W, y: (HEAD.y + (y - C.y) * HEAD.k) / H });
+  const set = (i, x, y) => {
+    const dx = x - C.x;
+    const deep = 75 * Math.sqrt(Math.max(0, 1 - (dx / 82) ** 2)) - 20; // toward the camera
+    const [tx, tz] = [dx * Math.cos(yaw) + deep * Math.sin(yaw), -dx * Math.sin(yaw) + deep * Math.cos(yaw)];
+    lm[i] = { x: (HEAD.x + tx * HEAD.k) / W, y: (HEAD.y + (y - C.y) * HEAD.k) / H, z: (-tz * HEAD.k) / W };
+  };
 
   OVAL.forEach((id, k) => {
     const th = (2 * Math.PI * k) / OVAL.length;
@@ -160,7 +167,7 @@ export function demoFrame(t) {
   });
   // The head: the neck keeps its length and stands on the middle of the shoulders, and the head turns
   // as far as the captured nose sits to one side of the ears, read over a fifth of a second so it does
-  // not twitch, and no further than the made-up face (which is drawn from the front) can follow.
+  // not twitch; the made-up face is turned by the same angle.
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const reading = (when) => {
     const r = sample(when);
@@ -171,7 +178,7 @@ export function demoFrame(t) {
   const [noseOff, headOff] = [0, 1].map((k) => spread.reduce((sum, v) => sum + v[k], 0) / spread.length);
   const chest = { x: (place[11].x + place[12].x) / 2, y: (place[11].y + place[12].y) / 2, z: (place[11].z + place[12].z) / 2 };
   const head = { x: chest.x + clamp(headOff * 0.5, -12, 12), y: chest.y - 126, z: chest.z };
-  const facing = clamp(Math.asin(clamp(noseOff / 70, -1, 1)), -0.4, 0.4);
+  const facing = clamp(Math.asin(clamp(noseOff / 70, -1, 1)) * 1.5, -0.7, 0.7);
   const onHead = (v) => ({ x: head.x + v.x * Math.cos(facing) + v.z * Math.sin(facing), y: head.y + v.y, z: head.z - v.x * Math.sin(facing) + v.z * Math.cos(facing) });
   place[0] = onHead({ x: 0, y: 20, z: 70 });
   place[7] = onHead({ x: 42, y: 0, z: 0 });
@@ -219,6 +226,6 @@ export function demoFrame(t) {
   // Zoom out: shrink the whole figure about a point a little below the middle of the frame
   const ZOOM = 0.78;
   const shrink = (p) => ({ ...p, x: 0.5 + (p.x - 0.5) * ZOOM, y: 0.54 + (p.y - 0.54) * ZOOM, ...(p.z === undefined ? {} : { z: p.z * ZOOM }) });
-  const { face, blend } = synthFace(t, head.x - 640, head.y - 95);
+  const { face, blend } = synthFace(t, head.x - 640, head.y - 95, facing);
   return { pose: pose.map(shrink), hands: hands.map((h) => h.map(shrink)), face: face.map(shrink), blend };
 }
