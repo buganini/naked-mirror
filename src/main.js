@@ -357,6 +357,16 @@ function draw(input, now) {
   if (opts.regions.face && input.face) dots(input.face.filter((_, i) => i % 6 === 0), '#6cc3ff', r * 0.6);
 }
 
+// For looking at a captured frame (Copy frame) with no camera: in the console, __show(frame) draws it in
+// place of the demo and __show() goes back. A second argument stands in for the blendshapes, which a
+// captured frame does not carry.
+let shown = null;
+window.__show = (captured, blend = {}) => {
+  const points = (list) => list?.map(([x, y, z, visibility]) => ({ x, y, z, visibility })) ?? null;
+  shown = captured && { pose: points(captured.pose), world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend };
+  if (captured?.size) setStageSize(...captured.size);
+};
+
 function frame(now) {
   if (lastFrameTime !== null && !paused) demoClock += (now - lastFrameTime) / 1000;
   lastFrameTime = now;
@@ -367,7 +377,7 @@ function frame(now) {
     }
     attempt(() => draw(lastResult, now));
   } else if (mode === 'demo') {
-    attempt(() => draw(demoFrame(demoClock), now));
+    attempt(() => draw(shown ?? demoFrame(demoClock), now));
   }
   requestAnimationFrame(frame);
 }

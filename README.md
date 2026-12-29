@@ -99,6 +99,7 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model
 - `src/rig.js` — pose, hand and face landmarks → one 3D transform per rig segment (limb depth and twist, spine, shoulder girdle, fingers, toes, head, trunk collision, girth fitting, smoothing)
+- `src/face.js` — spreading the face landmarks' movement over the muscles of expression, and keeping them on the bone
 - `src/scene.js` — three.js drawing, muscle shape change, view turning, picking, highlights
 - `src/muscles.js` — shortened/stretched state per muscle from joint angles and blendshapes
 - `src/main.js` — camera, detection models, controls, hover/selection

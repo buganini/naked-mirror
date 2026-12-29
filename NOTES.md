@@ -140,6 +140,14 @@ own 3D by construction. So the reconstruction is used for depth only.
   Each feature's landmarks are first laid over the matching muscle in the atlas (orbicularis oris, the
   parts of orbicularis oculi), then their movement from a learnt neutral face is spread to nearby
   vertices.
+- **Staying on the bone:** the landmarks move the flesh across the face and up and down it, and the face
+  is not flat. A lip pulled to one side was carried straight across and ended up behind the front teeth,
+  which then showed through (pulling a wry face). `src/face.js` keeps a grid of how far forward the bones
+  and teeth of the face stand, seen from the front (2 mm cells, built once from the atlas, smoothed a
+  little); a vertex comes forward by as much as the bone under its new place stands forward of the bone
+  under its old one, up to 24 mm, and never goes back. On a captured wry face, of about 4,000 vertices
+  moved more than 1 mm, 660 ended more than 1 mm behind the bone (worst 20 mm) before and none after.
+  The grid is of the resting skull; the jaw's own swing is taken off the landmarks before this.
 - **Eyes:** how far each is closed is measured on the lids (their gap over the eye's width, against the
   widest that eye has been). The face model's blink and squint scores rise for both eyes when one
   closes, so a wink is told from a squint by the difference between the two lids.
@@ -211,6 +219,10 @@ The camera cannot be opened where the code is written, so:
 
 - **Copy frame** (next to Pause) copies the current frame's landmarks as JSON — pose, reconstruction,
   hands, handedness, face. Numbers only, no picture.
+- Such a frame can be drawn by the page itself: with the demo showing, `__show(frame)` in the console
+  draws it in place of the demo, and `__show()` goes back. Showing a neutral frame for a couple of
+  seconds first lets the face learn its resting shape; a second argument stands in for the blendshapes
+  (`{ mouthLeft: 1 }` keeps the resting shape from being relearnt). The demo's long lens is used.
 - Such a frame can be replayed through `createRig(meta).solve(...)` in Node, the solved joints projected
   back through the lens, and the distance to their landmarks measured. Every figure in this file came
   from that.
