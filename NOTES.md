@@ -854,18 +854,3 @@ with the camera. All of this is in `src/rtmw.js`; MediaPipe's path is untouched.
   takes the wrist from MediaPipe's hand model, which covers most of that.
 - MMPose has no other whole-body 3D model, and nothing newer than RTMW3D (mid 2024). Its 2D whole-body
   models (RTMW, DWPose) are more accurate in the picture but give no depth.
-
-## Demo animation: only the swing
-
-The demo figure was reworked after the dancer in the video it follows (frames taken a quarter-beat
-apart from three passages). Two things from that are kept: the weight lingers over each foot and crosses
-quickly instead of swinging like a pendulum, and the arms run a little behind the hips. A sixteen-beat
-phrase of his other gestures — a hand flicked out to each side, both open hands thrown up at the
-shoulders, arms spread low and wide, hands gathered at the chest, a hand raised beside the head, each
-reached quickly and held on the beat — was built and then removed at the user's word: it had dropped the
-two-arm side-to-side swing the video is known for, and with it put back for half the phrase the
-gestures still showed the elbows turned the wrong way. The demo's landmarks give the rig a shoulder,
-elbow and wrist and a synthesized hand; in those poses (forearm upright, or out to the side) the hand's
-across-the-palm direction was made up by a blend that need not match how a real forearm turns, and the
-elbow's hinge follows from it. Not investigated further. The arms now only swing.
-

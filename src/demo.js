@@ -106,9 +106,11 @@ function synthFace(t, shift, drop = 0) {
 }
 
 // The demo figure dances after the singer in the "Never Gonna Give You Up" video: weight rocking from foot
-// to foot with a knee bounce and the free heel lifting, and the move the video is known for: both arms
-// bent, the fists swinging side to side together across the body with the weight, pumping up and down
-// in turn.
+// to foot with a knee bounce and the free heel lifting, and for the first half of a sixteen-beat phrase
+// the move the video is known for: both arms bent, the fists swinging side to side together across the
+// body with the weight, pumping up and down in turn. The second half is his other gestures, each got to
+// quickly and held, landing on the beat: a hand flicked out to one side and then the other, both hands
+// thrown up open, arms spread low and wide.
 // The pose is built in 3D (x right, y down, z toward the camera, in pixels of the demo frame) and then
 // flattened the way a camera would see it, so the depths agree with the picture.
 const LEN = { upperArm: 160, forearm: 132, thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96 };
@@ -133,11 +135,36 @@ export function demoFrame(t) {
   // The hips lead, the chest follows a little later and the head later still, so the body ripples
   const late = (d) => snap(Math.sin(Math.PI * (b - d)));
 
-  // The arms only swing. A phrase of other gestures (a hand flicked out, both hands thrown up, arms
-  // spread wide) was tried and taken out: the rig turned the elbows the wrong way in them.
-  const SWING = { upper: [0.3, 1, 0.12], fore: [-0.1, -0.05, 0.9], curl: 1, swing: 1 };
-  const arms = { left: SWING, right: SWING };
-  const open = 0;
+  // Arm poses: which way the upper arm and the forearm point (out from the body, down, toward the
+  // camera), how far the hand is closed, and how far the body opens out with it
+  const POSES = {
+    // the swing: `swing` is how far the forearms go with the sway, on top of the pose
+    swing: { upper: [0.3, 1, 0.12], fore: [-0.1, -0.05, 0.9], curl: 1, open: 0, swing: 1 },
+    bent: { upper: [0.25, 1, 0.12], fore: [-0.1, -0.05, 0.9], curl: 0.6, open: 0 }, // elbow at the ribs, forearm forward
+    flick: { upper: [0.45, 1, 0.05], fore: [0.85, -0.1, 0.45], curl: 0.15, open: 0.3 }, // the hand tossed out to the side
+    up: { upper: [0.5, 0.85, 0.2], fore: [0.25, -1, 0.3], curl: 0, open: 0.2 }, // open hand at the shoulder, palm out
+    low: { upper: [0.2, 1, 0.1], fore: [0.15, 0.8, 0.5], curl: 0.4, open: 0 }, // dropped by the hip
+    wide: { upper: [0.75, 0.65, 0.1], fore: [0.8, 0.5, 0.3], curl: 0, open: 1 }, // spread low and wide
+    chest: { upper: [0.3, 1, 0.2], fore: [-0.55, -0.45, 0.7], curl: 0.5, open: 0 }, // hands gathered in front
+    raise: { upper: [0.8, 0.2, 0.3], fore: [-0.1, -1, 0.2], curl: 0.3, open: 0.3 }, // hand beside the head
+  };
+  // Sixteen beats, the pose each arm lands in on each
+  const PHRASE = {
+    right: ['swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'flick', 'bent', 'bent', 'bent', 'up', 'up', 'wide', 'wide'],
+    left: ['swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'swing', 'bent', 'bent', 'flick', 'bent', 'up', 'up', 'wide', 'wide'],
+  };
+  // Held for the first part of a beat, then over to the next pose to land on the next beat
+  const beat = Math.floor(b);
+  const moved = Math.min(1, Math.max(0, (b - beat - 0.45) / 0.55));
+  const eased = moved * moved * (3 - 2 * moved);
+  const armPose = (side) => {
+    const from = POSES[PHRASE[side][((beat % 16) + 16) % 16]];
+    const to = POSES[PHRASE[side][(((beat + 1) % 16) + 16) % 16]];
+    const mix = (key) => (Array.isArray(from[key]) ? from[key].map((v, n) => v + (to[key][n] - v) * eased) : from[key] + (to[key] - from[key]) * eased);
+    return { upper: mix('upper'), fore: mix('fore'), curl: mix('curl'), open: mix('open'), swing: (from.swing ?? 0) + ((to.swing ?? 0) - (from.swing ?? 0)) * eased };
+  };
+  const arms = { left: armPose('left'), right: armPose('right') };
+  const open = (arms.left.open + arms.right.open) / 2;
 
   const hips = { x: 640 + 30 * sway, y: 454 + 16 * bounce, z: 0 };
   // with the arms spread the chest leans out over the weighted foot
