@@ -1071,3 +1071,20 @@ hands open from 60.84 to 61.24, coming in half-closed at 61.32 to 61.40, loose f
 never tight in this shot. I had closed them in 0.22 s to a tight fist. Now: open for the first 0.45 s
 of the second shot, closing over 0.5 s to a loose fist (0.55), tightening to 0.8 in the last quarter
 second before the loop starts over; the opening at the join takes 0.25 s instead of 0.16.
+
+### Demo: the pelvis pushed up into the ribs
+
+The user asked whether the pelvis crowding into the ribs in the pistol squat was right. It was not.
+Measured on the rig's output, between the top of the pelvis and the base of the chest (157 mm in the
+atlas):
+
+- In every motion the gap was 115 mm: the demo's trunk was 290 for shoulders 190 wide, and the
+  atlas's is 506 mm for 303, which makes 317. All three motions now use 317.
+- In the pistol squat it fell to 26 mm at the bottom. Depth in `world` had been counted from the
+  ground (to hold the planted foot), but the rig keeps the hips at depth 0 whatever they are given,
+  so with the hips 117 px behind the foot the trunk was drawn that much shorter. `world` is about the
+  hips again; the planted foot is held by `stand` alone.
+
+After: 157 to 190 mm in the pistol squat (the waist bends up to 30 degrees at the bottom, by the
+rig's own rule that the pelvis tips less than the chest), 158 to 165 in the other two. Check:
+`.cache/frames/tools/waist.mjs`.

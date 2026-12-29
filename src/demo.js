@@ -139,10 +139,13 @@ export function demoFrame(t, motion = 'rickroll') {
   // through the picture's plane would flick over. The unit is whatever puts the figure DEMO_DISTANCE
   // "metres" from the demo's lens; the rig only uses it together with the lens.
   const unit = DEMO_DISTANCE / (W / 2 / Math.tan((DEMO_FOV * Math.PI) / 360));
-  // Depth is counted from the ground the figure stands on, not from its hips, so that a foot on the
-  // ground stays where it is while the hips move over it.
+  // About the hips, as the pose model has it: the rig keeps the hips at one depth and hangs the rest
+  // from them. (Counted from the ground instead, the trunk came out as much shorter as the hips were
+  // behind the feet, and the pelvis was pushed up into the ribs.) A foot on the ground is kept where
+  // it is by `stand`: which ankle, and how far in front of the picture's plane it belongs.
   frame.stand ??= { side: 'left', depth: -frame.pose[27].z * W };
-  frame.world = frame.pose.map((p) => ({ x: (p.x - 0.5) * W * unit, y: (p.y - 0.5) * H * unit, z: (p.z ?? 0) * W * unit, visibility: p.visibility }));
+  const mid = (frame.pose[23].z + frame.pose[24].z) / 2;
+  frame.world = frame.pose.map((p) => ({ x: (p.x - 0.5) * W * unit, y: (p.y - 0.5) * H * unit, z: ((p.z ?? 0) - mid) * W * unit, visibility: p.visibility }));
   return frame;
 }
 export const DEMO_FOV = 3; // degrees across: the demo's figure is drawn all but without perspective
@@ -322,7 +325,7 @@ function pistolSquat(t) {
     return { x: v.x / l, y: v.y / l, z: v.z / l };
   };
   const ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
-  const BODY = { thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
+  const BODY = { thigh: 232, shank: 196, torso: 317, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
   const REP = 6; // seconds: 0.6 shifting the weight, 2 down, 0.6 held, 1.8 up, 1 standing
   const rep = Math.floor(t / REP);
   const at = t - rep * REP;
@@ -413,7 +416,7 @@ function bulgarianSplitSquat(t) {
     return { x: v.x / l, y: v.y / l, z: v.z / l };
   };
   const ease = (u) => { const c = Math.max(0, Math.min(1, u)); return c * c * (3 - 2 * c); };
-  const BODY = { thigh: 232, shank: 196, torso: 290, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
+  const BODY = { thigh: 232, shank: 196, torso: 317, shoulders: 190, hips: 96, upperArm: 165, forearm: 142 };
   const REP = 4.4; // seconds: 1.8 down, 0.4 held, 1.6 up, 0.6 standing
   const at = t % REP;
   const deep = ease(at / 1.8) * (1 - ease((at - 2.2) / 1.6)); // 0 at the top, 1 at the bottom
