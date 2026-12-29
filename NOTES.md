@@ -275,6 +275,39 @@ After: forearm 1.15 and 1.25 times its length, fingertips within 50 px on the se
 saved arm frames keep their fingertips as near or nearer; `arm`, pointing at the camera, now has its
 forearm at the 0.8 floor.
 
+### A joint that was together stays together
+
+Everything is solved bone after bone, each starting where the last ended, so the solve itself leaves no
+gaps. What can open one is moving a part afterwards. Only one thing does: `slideHand`, which slides a hand
+along its lines of sight (clear of the face, or nearer when it came out oversized) and has the forearm
+swing and stretch after it. The forearm gives 0.8 to 1.4 of what it was; asked for more, the hand used to
+go anyway and leave the radius behind.
+
+- `slideHand` now limits itself, for every caller: it goes as far as the forearm can follow (0.8-1.4 of
+  what it was, and not past 1.25 of its own length unless it already was) and stops. A hand may therefore
+  be left oversized, or not quite clear of the face.
+- `rejoin()` checks it rather than trusting it: where each joint stands is noted before any after-move,
+  and after the last one any joint further apart than it was (by 0.5 mm of the body) is closed by
+  bringing the part beyond it, and all that hangs from it, back. Anything added later that moves parts
+  after the solve is covered without knowing about it. `out.rejoined` lists what it had to close.
+
+Checked with 120 runs: eight frames, the hand made 1 to 4 times as big and moved none, half and all the
+way to the nose. Widest arm or hand joint 2.7 mm, the final pass needed in none. With `slideHand`'s own
+limit switched off the final pass closed a joint in 31 of them and the widest left was 1.3 mm.
+
+Not covered, because they are not after-moves: the jaw slides in its joint on purpose, the neck and waist
+are bridges that stretch between their ends (always joined, but with no limit on their length), and a
+hand with no arm has no forearm drawn to be joined to.
+
+### The forearm wound round
+
+Turning the palm over is measured as an angle, which wraps; the wrap sat 52° past palm-forward, the
+"wrong" way. A frame with the arm raised read 56° there (the upper arm's hinge is never quite right) and
+was drawn turned 304° the other way, the muscles wrapped round the bones. The wrap is now in the middle
+of the impossible quarter turn (90° past), and a reading outside the real range is held at its end
+(half a radian past palm-forward or past palm-back). That frame: -5.31 rad before, 0.50 after; the
+other arm frames unchanged.
+
 ## Checking against real frames
 
 The camera cannot be opened where the code is written, so:

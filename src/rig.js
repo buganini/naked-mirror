@@ -799,9 +799,14 @@ export function createRig(meta) {
                 // a turn, and hardly at all the other way. Measured as an angle that is where it wraps
                 // round, so a fully turned forearm would jump between +π and −π and the flesh spread
                 // along it would flip to twisting the other way round. The wrap is moved to where no
-                // forearm goes.
+                // forearm goes: the middle of the quarter turn the wrong way, as far from both ends of the
+                // real range as it can be. (It was nearer, 52° past palm-forward, and a frame that read 56°
+                // — the upper arm's hinge is never quite right — was drawn wound 304° the other way, the
+                // muscles wrapped round the bones.) What still reads outside the range is held at its end:
+                // a little past either way is believable, more is the hinge being wrong, not the forearm.
                 const way = L ? 1 : -1; // the sign turning the palm over has on this side
-                if (roll * way < -0.9) roll += way * 2 * Math.PI;
+                if (roll * way < -Math.PI / 2) roll += way * 2 * Math.PI;
+                roll = way * clamp(roll * way, -0.5, Math.PI + 0.5);
                 // the same turn, made in the atlas about the radius's own axis, before the ulna's placement
                 const atlasAxis = unit(sub(j.ulnarHead, j.radialHead));
                 const sense = Math.sign(dot(sub(apply(ulna, j.ulnarHead), apply(ulna, j.radialHead)), axis)) || 1;
@@ -1098,9 +1103,32 @@ export function createRig(meta) {
     // Slides a hand along its lines of sight — nearer for s under 1 — so that it stays where it is in the
     // picture, and has the forearm follow: it swings about the elbow, and gives a little in length, so
     // that it still ends at the wrist.
-    const slideHand = (side, s) => {
+    // The rule for anything moved after the skeleton is solved: a joint that was together stays together.
+    // So the hand slides only as far as its forearm can follow — the forearm gives between 0.8 and 1.4 of
+    // what it was, and is not stretched past a quarter over its own length (or past what it already is) —
+    // and stops there, short of where it was asked to go. Returns how far it went.
+    const slideHand = (side, asked) => {
       const names = handParts(side).filter((name) => get(name));
       const eye = [w / 2, h / 2, lensLength];
+      let s = asked;
+      const arm = get(`${side} forearm`);
+      if (arm && !out.hidden?.has(`${side} forearm`)) {
+        const elbow = apply(arm, J[side].elbow);
+        const wrist = apply(get(`${side} hand`), J[side].wrist);
+        const far = (by) => len(sub(add(eye, mul(sub(wrist, eye), by)), elbow));
+        const full = len(sub(J[side].wrist, J[side].elbow)) * k;
+        const follows = (by) => far(by) >= far(1) * 0.8 && far(by) <= Math.min(far(1) * 1.4, Math.max(far(1), full * 1.25));
+        if (!follows(s)) {
+          let [ok, not] = [1, s];
+          for (let n = 0; n < 14; n++) {
+            const by = (ok + not) / 2;
+            if (follows(by)) ok = by;
+            else not = by;
+          }
+          s = ok;
+        }
+      }
+      if (s === 1) return s;
       const slide = [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, eye[0] * (1 - s), eye[1] * (1 - s), eye[2] * (1 - s), 1];
       const wristWas = apply(get(`${side} hand`), J[side].wrist);
       for (const name of names) put(name, multiply(slide, get(name)));
@@ -1114,7 +1142,32 @@ export function createRig(meta) {
       const stretch = [g, 0, 0, 0, 0, g, 0, 0, 0, 0, g, 0, elbow[0] * (1 - g), elbow[1] * (1 - g), elbow[2] * (1 - g), 1];
       const follow = swing ? multiply(stretch, swing) : stretch;
       for (const name of [`${side} forearm`, `${side} radius`, `${side} forearm twist 1`, `${side} forearm twist 2`]) if (get(name)) put(name, multiply(follow, get(name)));
+      return s;
     };
+    // The same rule, checked rather than trusted. Where each joint stands is noted before anything is
+    // moved, and after the last move every joint is looked at again: one that has come apart since is
+    // closed, by bringing the part beyond it — and all that hangs from that — back onto its joint.
+    const pivotGap = (seg) => {
+      const [child, parent] = [get(seg.name), seg.parent && get(seg.parent)];
+      return child && parent ? sub(apply(parent, seg.pivot), apply(child, seg.pivot)) : null;
+    };
+    const joinedAt = meta.segments.map(pivotGap);
+    const rejoin = () => {
+      const carried = new Map(); // how far each moved segment was brought back
+      meta.segments.forEach((seg, n) => {
+        // (parents come before their children in the list, so a shift is passed down as it goes)
+        const along = carried.get(seg.parent);
+        if (along && get(seg.name)) put(seg.name, multiply(shiftBy(along), get(seg.name)));
+        const [was, now] = [joinedAt[n], pivotGap(seg)];
+        // (come apart: further from its joint than it was, by more than half a millimetre of the body)
+        const shift = was && now && len(now) > len(was) + 0.5 * k ? mul(now, 1 - len(was) / len(now)) : null;
+        if (shift) put(seg.name, multiply(shiftBy(shift), get(seg.name)));
+        const total = along && shift ? add(along, shift) : (along ?? shift);
+        if (total) carried.set(seg.name, total);
+        if (shift) (out.rejoined ??= []).push(seg.name);
+      });
+    };
+    const shiftBy = (d) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, d[0], d[1], d[2], 1];
     // A hand is the size of a hand. One that came out much bigger than the body's scale allows is really
     // nearer the camera than the arm was able to put it (the elbow's depth is the weakest thing here), and
     // an oversized hand with its fingers pointing at the camera reaches right up to the lens. It is slid
@@ -1125,29 +1178,8 @@ export function createRig(meta) {
         if (!m) continue;
         const over = Math.hypot(m[0], m[1], m[2]) / (1.2 * k);
         if (!(over > 1)) continue;
-        // ...but no nearer than its arm can follow: the forearm is not stretched past a quarter over its
-        // length to get there (or past what it already is). Beyond that the hand is left the size it is.
-        let s = 1 / over;
-        const fore = get(`${side} forearm`);
-        if (fore && !out.hidden?.has(`${side} forearm`)) {
-          const elbow = apply(fore, J[side].elbow);
-          const wrist = apply(m, J[side].wrist);
-          const eye = [w / 2, h / 2, lensLength];
-          const far = (by) => len(sub(add(eye, mul(sub(wrist, eye), by)), elbow));
-          // (nor past what the forearm will give when it follows, see slideHand: any further and the
-          // hand would come away from the end of the radius)
-          const most = Math.min(Math.max(far(1), len(sub(J[side].wrist, J[side].elbow)) * k * 1.25), far(1) * 1.4);
-          if (far(s) > most) {
-            let [ok, tooFar] = [1, s];
-            for (let n = 0; n < 12; n++) {
-              const by = (ok + tooFar) / 2;
-              if (far(by) > most) tooFar = by;
-              else ok = by;
-            }
-            s = ok;
-          }
-        }
-        if (s < 1) slideHand(side, s);
+        // (as far as its arm can follow: past that the hand is left the size it is)
+        slideHand(side, 1 / over);
       }
     }
     const skull = get('head');
@@ -1182,6 +1214,7 @@ export function createRig(meta) {
         slideHand(side, (lensLength - depth - short) / (lensLength - depth));
       }
     }
+    rejoin();
     out.scale = k;
     out.centre = mid(shoulders, hips);
     return out;
