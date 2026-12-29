@@ -186,8 +186,12 @@ own 3D by construction. So the reconstruction is used for depth only.
   placed, the place that would bend a joint backward is out. Only when both places are within range does
   the hand model's depth choose. On a captured frame of a finger on the nose the hand model had the
   fingertip nearer the camera than the knuckle; the limits put it toward the face. (A rule that fingers
-  over the face point at the face did the same for that frame and was dropped for this.) The thumb turns
-  on other axes and still goes by depth alone. Fingers may come within 7 mm of the face, the palm 18 mm.
+  over the face point at the face did the same for that frame and was dropped for this.) The thumb has
+  limits of its own: it closes across the palm, toward the little finger, and its saddle joint at the
+  wrist is measured from where the thumb rests in the atlas (−0.7…1.0, then −0.3…1.1 and −0.5…1.5).
+  These ranges, like the fingers', are typical figures put in by hand, not taken from a cited source or
+  fitted to people; the tree itself (which segment hangs on which, and the joints' names) is written out
+  in `tools/build-models.mjs`, and only the pivots are measured from BodyParts3D's bones. Fingers may come within 7 mm of the face, the palm 18 mm.
 - **A hand with no arm:** drawn from the hand model alone. With no body in view everything else is
   hidden; with a body in view that side's forearm is left out. Its palm is sized by its length and its width separately, and its finger
   bones end on their landmarks' lines of sight like an arm's hand's do: on a captured frame (a finger on

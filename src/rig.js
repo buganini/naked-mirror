@@ -85,6 +85,9 @@ const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['litt
 // How far a finger's joints bend, in radians, by the joint's name in the skeleton tree: toward the palm
 // (positive) and back the other way (negative)
 const FLEX = { metacarpophalangeal: [-0.5, 1.75], 'proximal interphalangeal': [-0.12, 2.0], 'distal interphalangeal': [-0.2, 1.5] };
+// The thumb's: it closes across the palm, toward the little finger, and its first joint (a saddle at the
+// wrist) is measured from where the thumb rests in the atlas
+const THUMB_FLEX = { carpometacarpal: [-0.7, 1.0], metacarpophalangeal: [-0.3, 1.1], interphalangeal: [-0.5, 1.5] };
 const apply = (m, p) => [0, 1, 2].map((r) => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]);
 
 // Typical width (mm) of each limb segment at its middle, skin included, for a body of the atlas's size
@@ -193,17 +196,25 @@ export function createRig(meta) {
     // and open hardly at all the other way (FLEX, by the joint each segment turns on in the skeleton
     // tree), so with the palm placed, a place that would bend a joint backward is out. Only when both are
     // within the joint's range does the hand model's depth choose, and it has to disagree clearly with
-    // the last answer before that is changed. The thumb turns on other axes and goes by depth alone.
+    // the last answer before that is changed. The thumb has limits of its own (THUMB_FLEX).
     // `chain` carries a finger's last bone: the way it points and the way its palm side faces.
-    const fingerChain = (side, handMatrix, from) => {
+    const fingerChain = (side, handMatrix, from, thumb = false) => {
       const j = J[side];
       const turn = (v) => unit([0, 1, 2].map((r) => handMatrix[r] * v[0] + handMatrix[4 + r] * v[1] + handMatrix[8 + r] * v[2]));
       // the palm's side of the hand, in the atlas: the side its resting fingers curl toward
       let palmSide = cross(sub(j.middleKnuckle, j.wrist), sub(j.indexKnuckle, j.pinkyKnuckle));
       if (dot(sub(j.middleTip, j.middleKnuckle), palmSide) < 0) palmSide = mul(palmSide, -1);
+      if (thumb) {
+        // The thumb closes toward the little finger and the palm together, and starts from its resting
+        // direction rather than from the line of the wrist
+        const first = meta.segments[segIndex[`${side} thumb 0`]];
+        const along = turn(sub(first.b, first.a));
+        const closing = turn(add(mul(unit(sub(j.pinkyKnuckle, j.indexKnuckle)), 0.8), mul(unit(palmSide), 0.6)));
+        return { along, palm: unit(sub(closing, mul(along, dot(closing, along)))), limits: THUMB_FLEX };
+      }
       const along = unit(sub(from, apply(handMatrix, j.wrist)));
       const palm = turn(palmSide);
-      return { along, palm: unit(sub(palm, mul(along, dot(palm, along)))) };
+      return { along, palm: unit(sub(palm, mul(along, dot(palm, along)))), limits: FLEX };
     };
     const fingerEnd = (name, from, spot, length, shownWay, chain) => {
       const flat = add(from, mul(unit(shownWay), length));
@@ -220,7 +231,7 @@ export function createRig(meta) {
           const pick = (sign) => place(-b / (2 * a) + (sign * Math.sqrt(root)) / (2 * a));
           const was = state.toward[name] ?? (shownWay[2] >= 0 ? 1 : -1);
           let toward = shownWay[2] * was < -0.15 * length ? -was : was;
-          const range = chain && FLEX[meta.segments[segIndex[name]].joint];
+          const range = chain?.limits[meta.segments[segIndex[name]].joint];
           if (range) {
             // how far outside the joint's range each place would bend it
             const outside = (sign) => {
@@ -283,7 +294,7 @@ export function createRig(meta) {
           const shownWay = sub(H(first + n + 1), H(first + n));
           if (len(shownWay) < 1e-6) break;
           const length = len(sub(seg.b, seg.a)) * size;
-          if (!n) chain = finger === 'thumb' ? null : fingerChain(side, handMatrix, from);
+          if (!n) chain = fingerChain(side, handMatrix, from, finger === 'thumb');
           const end = fingerEnd(name, from, pixel(H(first + n + 1)), length, shownWay, chain);
           const way = sub(end, from);
           to.matrices[segIndex[name]] = segmentMatrix(frame(sub(seg.b, seg.a), atlasKnuckles), seg.a, frame(way, sub(index, pinky)), from, size, wide);
@@ -489,7 +500,7 @@ export function createRig(meta) {
     // the longest it has looked recently, never below 80%.
     // `fix(end)` may move the end in depth (to keep an arm out of the trunk, say).
     const reach = (name, from, to, atlasLength, scale, fix, direct = false, prefer = null) => {
-      // A finger bone (see fingerEnd): `direct` is its finger's chain, or true for the thumb
+      // A finger bone (see fingerEnd): `direct` is its finger's chain
       if (direct) {
         const way = sub(to, from);
         if (len(way) > 1e-6) return { end: fingerEnd(name, from, pixel(to), atlasLength * scale, way, direct === true ? null : direct), along: scale };
@@ -773,7 +784,7 @@ export function createRig(meta) {
                   const seg = meta.segments[segIndex[name]];
                   const lm = first + n; // the landmark at this bone's near end
                   from ??= apply(handMatrix, seg.a);
-                  if (!n && finger !== 'thumb') chain = fingerChain(side, handMatrix, from);
+                  if (!n) chain = fingerChain(side, handMatrix, from, finger === 'thumb');
                   from = limb(name, seg.a, seg.b, atlasKnuckles, from, add(from, sub(H(lm + 1), H(lm))), sub(index, pinky), palmScale, null, chain);
                 }
                 if (finger !== 'thumb') curl += angle(sub(H(first + 2), H(first + 1)), sub(H(first), H(0))) / 4;
