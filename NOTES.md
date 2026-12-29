@@ -925,3 +925,11 @@ height (804 of 960) at every 10 ms of the loop, the largest step of any joint is
 frames of the page's playback show a whole figure standing in one place. Files: `capbuild2.mjs` and
 `capture2.json` in `.cache/frames/tools/`.
 
+The user next: the demo's breastbone is not steady. In the data the middle of the shoulders sat between
+255 and 335 px above the hips and 17 to 149 px in front of them: the hips are under a coat and the
+model's guess at them wanders. `capbuild2.mjs` now makes the trunk rigid: shoulders' middle a fixed 290
+above the hips, leaning by a reading smoothed six times over (±40 across, a fifth of the forward lean),
+the shoulder line a fixed 190, its turn from the same slow reading (depth difference held to ±35 each
+side); each arm moves with its shoulder, the head with the middle. In the demo: shoulder width 147–149
+and trunk 226 at every 10 ms (both × the 0.78 zoom), largest joint step 8 px per 10 ms.
+
