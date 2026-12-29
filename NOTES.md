@@ -480,6 +480,22 @@ accuracy; what they do show is that MoveNet is no better where the rig has troub
 an arm mostly out of the picture), gives no depth, no hands and no face, and would be a second model to
 download. Not adopted.
 
+### RTMW3D-L's 2D on the same four frames
+
+The model already in `.cache/rtmw/`, run in the page on the four pictures (three passes each, so its box
+settles): face median 26 px from MediaPipe, shoulders 35 (worst 101), elbows and wrists 46 (worst 202).
+
+The frame that matters is `s2`, an open hand held up close to the lens. MediaPipe found **no hand** there
+and put the pose's wrist in the middle of the palm and its elbow halfway down the forearm. RTMW3D-L put
+the wrist on the wrist crease (score 0.79) and the elbow at the sleeve (0.68), within a few px of where
+MoveNet Thunder put them, and found all 21 points of the hand (lowest score 0.55). Two unrelated models
+agreeing against MediaPipe, and the picture agreeing with them, makes this a MediaPipe error of about
+190 px in both joints, not a difference of convention. On the other three frames the three models agree
+on the arm to within what "the wrist" means (20–55 px).
+
+So a 2D model is not a better tracker for this app, but it is a usable second opinion on the elbow and
+wrist when MediaPipe has lost the hand. Not built.
+
 ## Experiment: RTMW3D
 
 `experiments/pose_models.html` runs RTMW3D-l (MMPose; one model for body, feet, face and hands, 133 points with
