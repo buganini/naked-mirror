@@ -1134,7 +1134,9 @@ export function createRig(meta) {
           const wrist = apply(m, J[side].wrist);
           const eye = [w / 2, h / 2, lensLength];
           const far = (by) => len(sub(add(eye, mul(sub(wrist, eye), by)), elbow));
-          const most = Math.max(far(1), len(sub(J[side].wrist, J[side].elbow)) * k * 1.25);
+          // (nor past what the forearm will give when it follows, see slideHand: any further and the
+          // hand would come away from the end of the radius)
+          const most = Math.min(Math.max(far(1), len(sub(J[side].wrist, J[side].elbow)) * k * 1.25), far(1) * 1.4);
           if (far(s) > most) {
             let [ok, tooFar] = [1, s];
             for (let n = 0; n < 12; n++) {
