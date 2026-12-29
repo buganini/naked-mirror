@@ -637,7 +637,33 @@ the X size are gone), and `tools/serve.py` runs it when ONNX Runtime is installe
 - The server listens on `127.0.0.1` only.
 - Measured through `createRtmw` on `s1`–`s5` on the M2: 32–38 ms a frame for the whole round trip
   (crop, send, CoreML, answer), against 96–104 ms in the browser on WebGPU, and the two give the same
-  points to the last digit (265 compared). Not tried with the camera: the pane used for testing has none. It is a far larger network, the crop is read back to the
+  points to the last digit (265 compared). Not tried with the camera: the pane used for testing has none.
+
+### RTMW3D's hands: the crop cut them off
+
+Reported from the camera with RTMW3D-L: better than MediaPipe with a hand over the face, but the hands
+unsteady. Two copied frames showed why: many finger points had exactly the same x (957.716 in one, 360.46
+and 979.815 in the other) — the edges of the crop. The model cannot answer outside the picture it is
+shown, so a hand reaching past the edge comes back as a row of points on the edge, still scoring 0.45–0.55.
+The crop was drawn from the body's points alone, with a third added all round; fingers go further.
+
+- **The crop follows the hands** as well as the body, and where points are pressed against a side it is
+  let out by 30% on that side for the next frame.
+- **A point on the crop's edge is not found**, whatever it scores.
+- **The crop lets out at once and draws in slowly** (15% a frame). Drawn afresh each frame it changed with
+  whichever point came or went, and one still picture gave a different answer every time it was fed.
+- **A hand needs 14 of its 21 points to appear and 10 to stay**, so one near the mark does not blink.
+- **Finger depths are held to bone length.** The model's depth now and then puts one knuckle half a metre
+  behind the next; going out from the wrist, each joint's depth may differ from the one before by no more
+  than the bone between them (0.10 m wrist to knuckle, 0.05 m a finger bone, both generous).
+- The copied frame now carries `rtmwBox`, the crop used.
+
+Checked on `s1`, `s2`, `s4`, `s5` pasted at 1×, 0.6× and 0.45× onto a 1280×720 grey field (smaller, so the
+crop closes in on the person as it did in the report), each fed 30 times. `s2` at 0.6× and 0.45×: 16–17
+of the right hand's points on the crop's edge before, none after. Depth across the hand, in px: 231–275
+before on `s1`, 30–148 after; the crop's width, which wandered by up to 100 px between feeds of one still
+on `s2`, `s4` and `s5`, now holds to a pixel on all but `s5`, where it is still drawing in. Not yet seen
+with the camera. All of this is in `src/rtmw.js`; MediaPipe's path is untouched. It is a far larger network, the crop is read back to the
   CPU for pre-processing, and MediaPipe's face model still runs beside it.
 - **Depth:** not steady enough to pose a body with. Fed the app's own demo figure (which it recognises,
   scoring 0.6–0.9), whose true depths are known: the right wrist came out within 7 px of the truth, but

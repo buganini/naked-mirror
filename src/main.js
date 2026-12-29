@@ -133,7 +133,7 @@ function ensureDetector(region) {
 // it. Chosen on the welcome card and remembered.
 
 const trackerSelect = $('optTracker');
-trackerSelect.add(new Option('MediaPipe', 'mediapipe'));
+trackerSelect.add(new Option('MediaPipe (14 MB)', 'mediapipe'));
 // The published page offers MediaPipe alone: the RTMW3D models are an experiment, large, and too slow
 // without WebGPU. They are still listed there, greyed out, so it is plain that a checkout has them.
 const published = /^[0-9a-f]{7,}$/.test($('build').dataset.version);
@@ -398,6 +398,8 @@ $('btnCopy').addEventListener('click', async () => {
     // which build drew it (the deploy's commit; 'local' when served from a checkout)
     build: /^[0-9a-f]{7,}$/.test($('build').dataset.version) ? $('build').dataset.version : 'local',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
+    // the part of the picture RTMW3D was shown for this frame: x, y, width, height
+    rtmwBox: lastResult.rtmw?.box?.map(Math.round),
     rtmw: lastResult.rtmw ? lastResult.rtmw.points.map((p, i) => [...p, lastResult.rtmw.scores[i]].map((n) => Math.round(n * 1e3) / 1e3)) : undefined,
     image: shot?.image,
     mask: shot?.mask,

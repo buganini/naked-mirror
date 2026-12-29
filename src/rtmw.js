@@ -121,6 +121,7 @@ export async function createRtmw(file) {
   let box = null; // where the person was, in picture pixels; there is no separate person detector
   let perMetre = 0; // pixels to a metre at the person, kept steady across frames
   let busy = false;
+  const had = { Left: false, Right: false }; // which hands were there last frame
 
   const whole = (w, h) => {
     let [bw, bh] = [w, h];
@@ -128,16 +129,24 @@ export async function createRtmw(file) {
     return [(w - bw) / 2, (h - bh) / 2, bw, bh];
   };
 
-  function nextBox(points, found, w, h) {
+  // `cut` says which sides of this frame's box had points pressed against them: the model cannot answer
+  // outside its crop, so a hand that reaches past the edge comes back as a row of points on the edge.
+  // The box is taken from the body and the hands, and let out on those sides.
+  function nextBox(points, found, cut, w, h) {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     let used = 0;
-    for (let i = 0; i < 23; i++) {
-      if (!found(i)) continue;
+    for (let i = 0; i < 133; i++) {
+      if ((i >= 23 && i < HAND_L) || !found(i)) continue; // the face lies inside the body's points anyway
       x0 = Math.min(x0, points[i][0]); x1 = Math.max(x1, points[i][0]);
       y0 = Math.min(y0, points[i][1]); y1 = Math.max(y1, points[i][1]);
-      used++;
+      if (i < 23) used++;
     }
     if (used < 4) return null;
+    const [gw, gh] = [(x1 - x0) * 0.3, (y1 - y0) * 0.3];
+    if (cut.left) x0 -= gw;
+    if (cut.right) x1 += gw;
+    if (cut.top) y0 -= gh;
+    if (cut.bottom) y1 += gh;
     // room for the top of the head and the hands, which the body's points do not reach
     let bw = Math.max((x1 - x0) * 1.35, 60);
     let bh = Math.max((y1 - y0) * 1.35, 80);
@@ -161,12 +170,34 @@ export async function createRtmw(file) {
     let top = 0;
     for (let i = 0; i < 17; i++) top = Math.max(top, scores[i]);
     const inside = (p) => p[0] >= 0 && p[1] >= 0 && p[0] < w && p[1] < h;
-    const found = (i) => scores[i] >= top * SHARE && inside(points[i]);
+    // A point on the very edge of the crop is the model saying "somewhere past here", not a place
+    const edge = (i) => ({ left: k[i * 3] < 1.5, right: k[i * 3] > IN_W - 2.5, top: k[i * 3 + 1] < 1.5, bottom: k[i * 3 + 1] > IN_H - 2.5 });
+    const onEdge = (i) => Object.values(edge(i)).some(Boolean);
+    const found = (i) => scores[i] >= top * SHARE && inside(points[i]) && !onEdge(i);
+    const cut = { left: false, right: false, top: false, bottom: false };
+    for (let i = 0; i < 133; i++) {
+      if ((i >= 23 && i < HAND_L) || scores[i] < top * SHARE) continue;
+      const at = edge(i);
+      for (const side in cut) cut[side] ||= at[side];
+    }
     if (top < NOBODY) {
       box = null;
-      return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores) } };
+      return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh] } };
     }
-    box = nextBox(points, found, w, h);
+    // The box lets out at once and draws in slowly: redrawn afresh every frame it twitched with whichever
+    // point came or went, and the same still picture gave a different answer each time.
+    const fresh = nextBox(points, found, cut, w, h);
+    if (fresh && box) {
+      const ease = (old, now, outward) => (outward ? now : old + (now - old) * 0.15);
+      const x0 = ease(box[0], fresh[0], fresh[0] < box[0]);
+      const y0 = ease(box[1], fresh[1], fresh[1] < box[1]);
+      const x1 = ease(box[0] + box[2], fresh[0] + fresh[2], fresh[0] + fresh[2] > box[0] + box[2]);
+      const y1 = ease(box[1] + box[3], fresh[1] + fresh[3], fresh[1] + fresh[3] > box[1] + box[3]);
+      // back to the crop's shape, about the same middle, by letting the short side out
+      let [bw2, bh2] = [x1 - x0, y1 - y0];
+      if (bw2 / bh2 > IN_W / IN_H) bh2 = (bw2 * IN_H) / IN_W; else bw2 = (bh2 * IN_W) / IN_H;
+      box = bh2 > h * 1.6 ? null : [(x0 + x1) / 2 - bw2 / 2, (y0 + y1) / 2 - bh2 / 2, bw2, bh2];
+    } else box = fresh;
 
     // Pixels to a metre: each bone of known length says, from how long it looks and how far it leans
     // toward the camera. The middle answer is taken, and followed slowly.
@@ -196,11 +227,25 @@ export async function createRtmw(file) {
     for (const [first, name] of [[HAND_L, 'Left'], [HAND_R, 'Right']]) {
       let good = 0;
       for (let i = 0; i < 21; i++) if (found(first + i)) good++;
-      if (good < 14) continue;
-      hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? ((points[first + i][2] - points[first][2]) * perMetre) / w : 0 })));
+      // 14 of the 21 to appear and 10 to stay, so a hand near the mark does not blink
+      if (good < (had[name] ? 10 : 14)) {
+        had[name] = false;
+        continue;
+      }
+      had[name] = true;
+      // The model's depth is one of a row of steps and now and then lands a long way off, putting one
+      // knuckle half a metre behind the next. A joint cannot be farther from the one before it, in
+      // depth, than the bone between them is long: each is held to that, going out from the wrist.
+      const depth = new Array(21).fill(0);
+      for (let i = 1; i < 21; i++) {
+        const before = i % 4 === 1 ? 0 : i - 1;
+        const bone = i % 4 === 1 ? 0.1 : 0.05; // metres, generous: wrist to knuckle, and one finger bone
+        depth[i] = depth[before] + Math.max(-bone, Math.min(bone, points[first + i][2] - points[first + before][2]));
+      }
+      hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? (depth[i] * perMetre) / w : 0 })));
       handedness.push(name);
     }
-    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores) } };
+    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh] } };
   }
 
   const tracker = {
