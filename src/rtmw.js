@@ -155,7 +155,7 @@ export async function createRtmw(file) {
     return [(x0 + x1) / 2 - bw / 2, (y0 + y1) / 2 - bh / 2, bw, bh];
   }
 
-  async function run(source, w, h) {
+  async function run(source, w, h, picture) {
     const [bx, by, bw, bh] = box ?? whole(w, h);
     context.fillStyle = '#000';
     context.fillRect(0, 0, IN_W, IN_H);
@@ -163,6 +163,7 @@ export async function createRtmw(file) {
     context.setTransform(IN_W / bw, 0, 0, IN_H / bh, (-bx * IN_W) / bw, (-by * IN_H) / bh);
     context.drawImage(source, 0, 0, w, h);
     context.setTransform(1, 0, 0, 1, 0, 0);
+    const image = picture?.(); // taken now, of the very frame the model is about to see
     const pixels = context.getImageData(0, 0, IN_W, IN_H).data;
     const { k, scores } = await model.run(pixels);
     // back from the crop into the picture; the depth stays in metres about the pelvis
@@ -182,7 +183,7 @@ export async function createRtmw(file) {
     }
     if (top < NOBODY) {
       box = null;
-      return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh] } };
+      return { pose: null, world: null, hands: [], handedness: [], mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image } };
     }
     // The box lets out at once and draws in slowly: redrawn afresh every frame it twitched with whichever
     // point came or went, and the same still picture gave a different answer each time.
@@ -245,7 +246,7 @@ export async function createRtmw(file) {
       hands.push(Array.from({ length: 21 }, (_, i) => ({ x: points[first + i][0] / w, y: points[first + i][1] / h, z: perMetre ? (depth[i] * perMetre) / w : 0 })));
       handedness.push(name);
     }
-    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh] } };
+    return { pose, world, hands, handedness, mask: null, raw: { points, scores: Array.from(scores), box: [bx, by, bw, bh], image } };
   }
 
   const tracker = {
@@ -258,12 +259,14 @@ export async function createRtmw(file) {
     milliseconds: 0,
     error: null,
     // Hands the tracker a frame. It answers when it can: `latest` is the newest finished answer, a frame
-    // or so behind, and a frame that arrives while it is busy is passed over.
-    feed(source, w, h) {
+    // or so behind, and a frame that arrives while it is busy is passed over. `picture`, when given, is
+    // called as the frame goes in, and what it returns comes back with that frame's answer as `raw.image`:
+    // the answer is late, so a picture taken when it arrives would be of a later frame.
+    feed(source, w, h, picture) {
       if (busy) return;
       busy = true;
       const began = performance.now();
-      run(source, w, h)
+      run(source, w, h, picture)
         .then((answer) => {
           tracker.latest = answer;
           tracker.milliseconds += (performance.now() - began - tracker.milliseconds) * 0.1;

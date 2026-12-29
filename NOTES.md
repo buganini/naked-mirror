@@ -391,7 +391,8 @@ The camera cannot be opened where the code is written, so:
   480 px wide, and `mask`, the pose model's silhouette 160 px wide, both as data URLs and both taken
   with the analysis that follows the click (or, when paused, one more analysis of the frozen frame), so
   they can be a frame later than the landmarks when not paused. Added so that image fitting and other
-  2D models can be tried offline. In the demo and with RTMW3D it is numbers only.
+  2D models can be tried offline. In the demo it is numbers only; with RTMW3D there is the picture but no
+  silhouette.
 - Such a frame can be drawn by the page itself: with the demo showing, `__show(frame)` in the console
   draws it in place of the demo, and `__show()` goes back. Showing a neutral frame for a couple of
   seconds first lets the face learn its resting shape; a second argument stands in for the blendshapes
@@ -657,6 +658,10 @@ The crop was drawn from the body's points alone, with a third added all round; f
   behind the next; going out from the wrist, each joint's depth may differ from the one before by no more
   than the bone between them (0.10 m wrist to knuckle, 0.05 m a finger bone, both generous).
 - The copied frame now carries `rtmwBox`, the crop used.
+- The copied frame carries the picture with RTMW3D too (no silhouette: the model gives none). The model
+  answers a frame or so late, so the picture is taken as the frame goes in and comes back with that
+  frame's answer; frozen, the frame on screen is put through again so the two are one frame. Checked at
+  the tracker (the picture comes back with its own answer and no other); not with the camera.
 
 Checked on `s1`, `s2`, `s4`, `s5` pasted at 1×, 0.6× and 0.45× onto a 1280×720 grey field (smaller, so the
 crop closes in on the person as it did in the report), each fed 30 times. `s2` at 0.6× and 0.45×: 16–17

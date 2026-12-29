@@ -295,7 +295,8 @@ function detect(now) {
   if (rtmwWanted) {
     // RTMW3D answers a frame or so later; until it has loaded and answered there is no body to draw
     if (rtmw && (want.arms || want.torso || want.legs || want.face)) {
-      rtmw.feed(video, video.videoWidth, video.videoHeight);
+      // (Copy frame's picture is taken as the frame goes in, and comes back with that frame's answer)
+      rtmw.feed(video, video.videoWidth, video.videoHeight, shotWanted ? () => ((shotWanted = false), shrunk(video, video.videoWidth, video.videoHeight, 480, 0.7)) : null);
       const answer = rtmw.latest;
       if (answer && answer !== lastAnswer) analysed++;
       lastAnswer = answer;
@@ -304,6 +305,7 @@ function detect(now) {
         out.world = answer.world;
         if (want.arms) [out.hands, out.handedness] = [answer.hands, answer.handedness];
         out.rtmw = answer.raw;
+        if (answer.raw.image) out.shot = { image: answer.raw.image }; // no silhouette comes with RTMW3D
       }
     }
   } else if (want.arms || want.torso || want.legs || want.face) {
@@ -364,11 +366,21 @@ function setPaused(on) {
 btnPause.addEventListener('click', () => setPaused(!paused));
 
 // For bug reports: the landmarks the models gave for the frame on screen, as text. With the camera on it
-// also carries a small picture of that frame (480 px wide) and the person's silhouette, so that what the
+// also carries a small picture of that frame (480 px wide) and, with MediaPipe, the person's silhouette, so that what the
 // models were looking at can be studied offline. It goes to the clipboard and nowhere else.
 $('btnCopy').addEventListener('click', async () => {
   let shot;
-  if (mode === 'camera' && !rtmwWanted && detectors.holistic && video.readyState >= 2) {
+  if (mode === 'camera' && rtmwWanted && rtmw && video.readyState >= 2) {
+    // RTMW3D answers late, so its picture is asked for and waited for; frozen, the frame on screen is put
+    // through again and its answer takes the place of the one shown, so picture and landmarks are one frame
+    shotWanted = true;
+    for (let n = 0; n < 120 && !lastResult.shot; n++) {
+      await new Promise((next) => requestAnimationFrame(next));
+      if (paused) try { lastResult = detect(performance.now()); } catch { break; }
+    }
+    shot = lastResult.shot;
+    shotWanted = false;
+  } else if (mode === 'camera' && !rtmwWanted && detectors.holistic && video.readyState >= 2) {
     shotWanted = true;
     if (paused) {
       // nothing is being analysed, so the frozen frame is analysed once more for its picture and silhouette
