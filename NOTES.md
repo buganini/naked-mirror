@@ -603,8 +603,21 @@ above 0.3 there; x and y in px of a 1280-wide frame, depth in mm.
   stays or jumps).
 - The 32-bit file costs almost nothing in speed: 29 against 24 ms on CoreML, about 95 against 80 ms on
   WebGPU. It is twice the download.
-- **The depth trial above was run with the 16-bit file on WebGPU**, so some of the unsteady depth it found
-  may be this and not the model. Not re-run with the 32-bit file.
+- **The depth trial above was run with the 16-bit file on WebGPU**, so it was run again with both files:
+  it is the model, not the file. The demo figure at eight moments of its animation, drawn on grey
+  (1280×960), each fed six times, both on WebGPU; depth about the hips, in px, nearer is negative:
+
+  | | truth | 16-bit | 32-bit |
+  |---|---|---|---|
+  | left wrist | −102 to −117 | +47 to +54 | +50 to +54 |
+  | right wrist | −101 to −117 | −114 to −119 | −113 to −118 |
+  | elbows | −14 | +37 to +47 | +36 to +47 |
+  | shoulders (left, right) | 0, 0 | ±30 to 43, −20 to −30 | ±30 to 40, −20 to −30 |
+  | nose | −55 | −91 to −105 | −93 to −101 |
+
+  The right wrist is right and the left wrist is put behind the body by both, as before. The 32-bit file
+  changes nothing here; in the picture both are 15–22 px off the true joints, scoring 0.87–0.90. Still a
+  rendered figure and not a person.
 - CoreML's older NeuralNetwork format is as fast as MLProgram with the 32-bit file (29 ms); it was the
   16-bit file that made it slow (161 ms).
 
