@@ -655,6 +655,14 @@ Web, WebGPU, 44–61 ms a frame on the M2 (MoveNet 24).
   0.31, 0.19). The arm is solved on five of the six; on `s3` neither model has the elbow.
 - Not tried with the camera.
 
+**Removed.** With the camera the user found the elbow turned the wrong way with RTMO-s and asked for the
+choice to go. Likely the rule and not the model: with no hand to say how far the wrist is, the nearer
+of the two answers is always taken for elbow and wrist both, so an arm whose elbow points back or
+whose forearm goes away from the camera is drawn folded toward it; MoveNet has the same rule and less
+often has the arm at all. Not looked into on a frame (none was copied). The code for RTMO-s is out of
+`src/rtmw.js`; the model file stays in `.cache/rtmo/`. A tracker can still ask for the whole picture
+each frame (`whole`, `fill`), which nothing uses now.
+
 ### Lost joints carried by optical flow
 
 For the frames where a 2D model drops a joint it had a moment before. Lucas–Kanade in three pyramid
@@ -670,7 +678,7 @@ farther from its parent joint than 1.4 of the bone. The copied frame lists them 
   which the limit on the step now refuses. A plain wall: refused. 1.8 ms a point in Node.
 - `s1` moved 7, 3 px a frame with the right elbow and wrist taken away from frame 5 (`tracker.blind`,
   there for this): both stayed within 1 px of where the model had them, for twelve frames, then let go.
-  Same with MoveNet and RTMO-s.
+  Same with MoveNet and with RTMO-s while it was there.
 - What it cannot tell: a joint that goes behind something keeps the patch of whatever now covers it,
   and a patch of background beside a thin arm stays where it is while the arm leaves. Twelve frames is
   the bound on both. Not tried with the camera, and the frame times measured in this run were too
