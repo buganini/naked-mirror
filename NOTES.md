@@ -1242,5 +1242,39 @@ result sheet):
 - In the browser: no ONNX or TF.js build is published. The pose model alone is 106 MB, so a conversion
   is plausible but was not attempted.
 
-Where it stands: no option was added. NLF did not clearly beat MediaPipe on these frames and is worse
-for hands.
+Where that stood: NLF did not clearly beat MediaPipe on these frames and is worse for hands.
+
+### NLF-S as a tracker, local build only (the user: make a local-only NLF)
+
+The numbers above were of the published file as it is: half precision, its detector and its body-model
+fit. The pose network alone, at full precision, is a different thing to run. `tools/convert-nlf.py` takes
+it out of the TorchScript file and writes `.cache/nlf/nlf-s.onnx` (86 MB):
+
+- NLF is asked for points by where they are in its own canonical body, so the 133 points of the RTMW3D
+  export can be asked for directly and the file answers as that export does (`keypoints`, `scores`). 71
+  are really asked for; the 62 face points the pose landmarks do not use score nought.
+- Body joints and finger joints are the SMPL-X joints the file already asks for. The nose, ears, eye and
+  mouth corners, toes and heels are places on the SMPL-X template, carried into NLF's pose with the rigid
+  move of the head or foot they belong to (fitted on the vertices the file knows in both). A fingertip is
+  put past the last finger joint, in line with the bone before it, as far as the template's fingertip is.
+- The published decoding would not go through the ONNX exporter (ranks unknown inside the scripted code),
+  so it is written out again in the script, and the script stops unless the two agree. They agree to
+  0.0000 px and 0.000 mm on a random picture.
+- No detector and no body-model fit: the crop is the tracker's own (the points of the frame before, 1.8
+  times wider), and x and y are the network's 2D answer, depth its metric one about the hips. It places a
+  point at the middle of one of 8×8 squares at the nearest, so a point within 16 pixels of the crop's edge
+  counts as "past here".
+- A score is made from the network's own doubt: 1 / (1 + (doubt / 0.06)²). On the six frames the best
+  body point scores 0.75 to 0.95; on three crops of empty room, 0.02 to 0.05.
+
+Measured on the M2: 9 ms a frame in CoreML and 29 ms on the CPU (ONNX Runtime alone); in the page, 21 to
+28 ms a frame through the local server on CoreML (28 to 29 frames a second shown), about 39 ms in the
+browser on WebGPU, where it gave the same wrist to three decimals.
+
+Checked in the page with the stored frames fed in as a camera (`s1`, `s4`): the body, the raised arm and
+the head are drawn in place. The fingers are as coarse as before: a cluster on the palm, and on a fist
+the drawn hand stays half open. Arms out of the picture and the hips are rightly not found. Not checked:
+a live camera, a whole body in the picture, more than one person (it takes whoever fills the crop).
+
+The models are for non-commercial research only, so the choice is greyed out on the published page, the
+file is never fetched from anywhere, and `make run` does not set it up.

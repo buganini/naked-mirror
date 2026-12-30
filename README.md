@@ -15,10 +15,11 @@ The welcome card's **with** list chooses what finds the body and hands:
 - **MediaPipe (Best)** (the default, and the best of the choices here) — its holistic model: one bundle (14 MB) that finds the body, then looks for the hands and the face where the body has them, so all three belong to the same person. It follows one person.
 - **RTMW3D-L** (experimental, **local build only**: greyed out on the published page) — one network for body, feet and hands with a depth for each point. With `make run` it is run by the page's own server, in native ONNX Runtime (CoreML on a Mac, CUDA or the CPU on Linux); served any other way it runs in the browser with ONNX Runtime Web on WebGPU (or the CPU without it), with the runtime from jsDelivr. The model is 230 MB, from Hugging Face ([RabbitDaisuke/rtmw3d-webgpu-onnx](https://huggingface.co/RabbitDaisuke/rtmw3d-webgpu-onnx), a third-party export of [OpenMMLab's RTMW3D](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose3d)), kept in `.cache/rtmw/`. Its training data includes sets limited to non-commercial use.
 
+- **NLF-S** (experimental, **local build only**) — [Neural Localizer Fields](https://github.com/isarandi/nlf) (Sárándi and Pons-Moll, NeurIPS 2024): a small network that finds any point of the body it is asked for, in 3D, from a square crop of the person. Here it is asked for the same points RTMW3D gives. It is fast (on an Apple M2: 9 ms a frame in CoreML, 29 ms on the CPU, about 25 ms a frame through the local server, about 40 ms in the browser on WebGPU) and steady for the body and arms; its fingers are coarse, a cluster on the palm rather than five fingers. Its code is MIT but its **models are released for non-commercial research use only**, so nothing here downloads or publishes them: the file the page runs, `.cache/nlf/nlf-s.onnx` (86 MB), is made on your own machine by `tools/convert-nlf.py` (see below). Without that file the choice fails and the page goes back to MediaPipe.
 - **MoveNet Thunder + Lucas–Kanade + bone-length depth (NG)** (experimental, kept for reference: tried and not good enough) — a 2D model (17 body points, 13 MB, run in the page with TensorFlow.js) that gives no depth at all; the depth is worked out by rule: the body is taken as square to the camera, each arm joint stays on its line of sight with its bones at their lengths, and of the two answers that leaves the one reaching at the camera is taken. A point the model drops is carried along for up to twelve frames by Lucas–Kanade optical flow. No hands or fingers. Entirely in the browser, so the published page has it too. Sitting close to the camera it finds a head and no shoulders on more than half the frames.
 - **RTMO-s + Lucas–Kanade + bone-length depth (NG)** (experimental, **local build only**, kept for reference) — the same on another 2D model ([RTMO-s](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmo), Apache-2.0, 40 MB), which finds joints MoveNet misses and takes about twice as long. It runs in the browser with ONNX Runtime Web and needs the model's ONNX export at `.cache/rtmo/pkg/end2end.onnx`; nothing here downloads it. Its elbows turned the wrong way.
 
-With any of these the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
+With any of these the face is still MediaPipe's, from its face model alone. On the published page everything happens in the browser. In a local build started with `make run`, RTMW3D's and NLF's frames go from the browser to the server on the same computer, which listens on `127.0.0.1` only; nothing leaves the machine.
 
 ## Features
 
@@ -110,6 +111,17 @@ That builds the anatomy model if it is missing, makes a Python environment in `.
 
 Open <http://localhost:8731> (camera access requires localhost or HTTPS).
 
+**NLF-S** is not set up by `make run`. To try it, download the published model (298 MB, non-commercial research use only) and convert it once; the conversion needs PyTorch 2.6 with torchvision, which is easiest in an environment of its own:
+
+```bash
+mkdir -p .cache/nlf
+curl -L -o .cache/nlf/nlf_s_multi_0.2.2.torchscript https://github.com/isarandi/nlf/releases/download/v0.2.2/nlf_s_multi_0.2.2.torchscript
+uv venv --python 3.12 /tmp/nlf && uv pip install --python /tmp/nlf/bin/python torch==2.6.0 torchvision==0.21.0
+/tmp/nlf/bin/python tools/convert-nlf.py
+```
+
+Then restart the server and choose NLF-S on the welcome card.
+
 ## Deploy to GitHub Pages
 
 Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Source: GitHub Actions). It builds the anatomy model with the script above (the downloaded release is cached between runs), replaces `__VERSION__` in `index.html` with the commit hash so every script, the stylesheet and the model get a new URL per release, and deploys the page. When adding a module under `src/`, list it in the import map in `index.html` too.
@@ -117,9 +129,10 @@ Pushing to `main` runs `.github/workflows/pages.yml` (Settings → Pages → Sou
 ## Structure
 
 - `Makefile` — `make run`: Python environment, models and the server in one step
-- `tools/serve.py` — the local server: nothing cached, and RTMW3D inference when ONNX Runtime is installed
+- `tools/serve.py` — the local server: nothing cached, and RTMW3D and NLF inference when ONNX Runtime is installed
+- `tools/convert-nlf.py` — makes the NLF tracker's ONNX file from the published NLF-S model (local build only)
 - `src/flow.js` — Lucas–Kanade optical flow, which carries a joint along when a 2D model drops it for a few frames
-- `src/rtmw.js` — RTMW3D as the tracker (on the local server or in the browser), MoveNet as the tracker, and the depth by bone lengths
+- `src/rtmw.js` — RTMW3D and NLF as the tracker (on the local server or in the browser), MoveNet as the tracker, and the depth by bone lengths
 - `tools/build-models.mjs` — BodyParts3D → web model: selection, thinning, joints, rig segments, skinning, packing
 - `src/model.js` — loads and decompresses the model
 - `src/rig.js` — pose, hand and face landmarks → one 3D transform per rig segment (limb depth and twist, spine, shoulder girdle, fingers, toes, head, trunk collision, girth fitting, smoothing)

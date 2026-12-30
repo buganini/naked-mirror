@@ -10,6 +10,11 @@
 // weights with the decoding built into the graph: input 1×3×384×288, outputs `keypoints` 1×133×3 (pixels
 // in the crop, metres) and `scores` 1×133. A copy in .cache/rtmw/ beside the page is used when there is
 // one.
+//
+// NLF (Neural Localizer Fields, Sárándi and Pons-Moll) is here too, for a local build only: its models are
+// for non-commercial research, so the file is neither published nor fetched. tools/convert-nlf.py makes
+// `.cache/nlf/nlf-s.onnx` from the published model, asking it for the same 133 points (71 of them; the
+// rest of the face scores nought) and answering as the RTMW3D export does, from a 256×256 crop.
 
 import { pyramid, followSurely } from './flow.js';
 
@@ -27,6 +32,8 @@ export const RTMW_MODELS = [
   // L in 32-bit only. X is half as fast again for the same published accuracy. The 16-bit files give a few points in a hundred a depth 5–80 cm off on a GPU, for a
   // fifth less time; the 8-bit ones run on the CPU whatever is asked for, at a frame a second.
   ['rtmw3d-l-fp32.onnx', 'RTMW3D-L (230 MB)'],
+  // Any point of the body in 3D from one small network. Needs the file tools/convert-nlf.py makes.
+  ['nlf-s.onnx', 'NLF-S (86 MB)'],
   // A 2D model: 17 points on the body and no depth at all. The depth is worked out from bone lengths
   // (see `byRules` below), which takes any model that gives the 17 COCO points.
   // Marked NG: on the camera, sitting close, it finds a head and no shoulders on more than half the frames.
@@ -36,9 +43,14 @@ export const RTMW_MODELS = [
   ['rtmo-s#rules', 'RTMO-s + Lucas–Kanade + bone-length depth (40 MB) (NG)'],
 ];
 
-const [IN_W, IN_H] = [288, 384];
-const MEAN = [123.675, 116.28, 103.53];
-const STD = [58.395, 57.12, 57.375];
+// The ONNX files: the folder under .cache/ a copy is looked for in, where else it can be had, the crop it
+// is shown, and what is taken from and divided into each colour first. NLF wants to see the whole person
+// with room to spare (`room`: how much wider than the points found the crop is), and its scores are made
+// from its own doubt, which is low even for a body mostly out of the picture.
+const ONNX = {
+  'rtmw3d-l-fp32.onnx': { folder: 'rtmw', home: MODEL_HOME, size: [288, 384], mean: [123.675, 116.28, 103.53], std: [58.395, 57.12, 57.375] },
+  'nlf-s.onnx': { folder: 'nlf', home: null, size: [256, 256], mean: [0, 0, 0], std: [1, 1, 1], room: 1.8, rim: 16.5 },
+};
 
 // RTMW's order: body 0–16 (COCO), feet 17–22, face 23–90 (the 68-point scheme), left hand 91–111, right
 // hand 112–132. Below, where each of MediaPipe's 33 pose landmarks is taken from.
@@ -62,9 +74,11 @@ const POSE_FROM = [
 const KNOWN = [[5, 6, 0.303], [5, 7, 0.284], [6, 8, 0.284], [7, 9, 0.248], [8, 10, 0.248], [5, 11, 0.511], [6, 12, 0.511], [11, 13, 0.404], [12, 14, 0.404], [13, 15, 0.357], [14, 16, 0.357]];
 
 async function whereIs(file) {
-  const near = `.cache/rtmw/${file}`;
+  const { folder, home } = ONNX[file];
+  const near = `.cache/${folder}/${file}`;
   const found = await fetch(near, { method: 'HEAD' }).then((r) => r.ok, () => false);
-  return found ? near : MODEL_HOME + file;
+  if (!found && !home) throw new Error(`${near} is not there; tools/convert-nlf.py makes it`);
+  return found ? near : home + file;
 }
 
 // The model run by the page's own server (tools/serve.py with ONNX Runtime, which `make run` sets up):
@@ -75,6 +89,8 @@ async function onServer(file) {
   if (params.get('ep')) return null; // a backend in the browser was asked for by name
   const has = await fetch('infer').then((r) => (r.ok ? r.json() : null), () => null);
   if (!has?.models?.includes(file)) return null;
+  const { size, room, rim } = ONNX[file];
+  const [IN_W, IN_H] = size;
   const where = { provider: '' };
   const run = async (pixels) => {
     const response = await fetch(`infer?model=${file}`, { method: 'POST', body: pixels });
@@ -84,7 +100,7 @@ async function onServer(file) {
     return { k: numbers.subarray(0, 399), scores: numbers.subarray(399, 532) };
   };
   await run(new Uint8ClampedArray(IN_W * IN_H * 4)); // loads the model there, which takes a few seconds
-  return { run, release: async () => {}, where: () => `local server · ${where.provider}` };
+  return { size, room, rim, run, release: async () => {}, where: () => `local server · ${where.provider}` };
 }
 
 // The model run in the page with ONNX Runtime Web
@@ -92,6 +108,8 @@ async function inBrowser(file) {
   const ort = await import(`${ORT_BASE}ort.webgpu.min.mjs`);
   ort.env.wasm.wasmPaths = ORT_BASE;
   const url = await whereIs(file);
+  const { size, room, rim, mean: MEAN, std: STD } = ONNX[file];
+  const [IN_W, IN_H] = size;
   let session = null;
   let provider = '';
   let failure = null;
@@ -101,7 +119,7 @@ async function inBrowser(file) {
       provider = name;
       break;
     } catch (error) {
-      console.warn(`RTMW3D on ${name} failed`, error);
+      console.warn(`${file} on ${name} failed`, error);
       failure = error;
     }
   }
@@ -117,7 +135,7 @@ async function inBrowser(file) {
     const result = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, IN_H, IN_W]) });
     return { k: result.keypoints.data, scores: result.scores.data };
   };
-  return { run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
+  return { size, room, rim, run, release: () => session.release?.(), where: () => (provider === 'webgpu' ? 'WebGPU' : 'CPU') };
 }
 
 // MoveNet (Google, Apache-2.0): a 2D model, 17 body points in COCO's order, which is RTMW's first 17. It
@@ -363,8 +381,8 @@ export async function createRtmw(choice) {
     if (cut.top) y0 -= gh;
     if (cut.bottom) y1 += gh;
     // room for the top of the head and the hands, which the body's points do not reach
-    let bw = Math.max((x1 - x0) * 1.35, 60);
-    let bh = Math.max((y1 - y0) * 1.35, 80);
+    let bw = Math.max((x1 - x0) * (model.room ?? 1.35), 60);
+    let bh = Math.max((y1 - y0) * (model.room ?? 1.35), 80);
     if (bw / bh > IN_W / IN_H) bh = (bw * IN_H) / IN_W; else bw = (bh * IN_W) / IN_H;
     if (bh > h * 1.6) return null; // grown past the picture: the whole picture will do
     return [(x0 + x1) / 2 - bw / 2, (y0 + y1) / 2 - bh / 2, bw, bh];
@@ -396,7 +414,9 @@ export async function createRtmw(choice) {
     for (let i = 0; i < 17; i++) top = Math.max(top, scores[i]);
     const inside = (p) => p[0] >= 0 && p[1] >= 0 && p[0] < w && p[1] < h;
     // A point on the very edge of the crop is the model saying "somewhere past here", not a place
-    const edge = (i) => ({ left: k[i * 3] < 1.5, right: k[i * 3] > IN_W - 2.5, top: k[i * 3 + 1] < 1.5, bottom: k[i * 3 + 1] > IN_H - 2.5 });
+    // (NLF places a point in the middle of one of 8×8 squares at the nearest, so its edge is 16 pixels in)
+    const rim = model.rim ?? 1.5;
+    const edge = (i) => ({ left: k[i * 3] < rim, right: k[i * 3] > IN_W - 1 - rim, top: k[i * 3 + 1] < rim, bottom: k[i * 3 + 1] > IN_H - 1 - rim });
     const onEdge = (i) => Object.values(edge(i)).some(Boolean);
     // A foot's points count only when its ankle does: with the legs out of the picture the model still
     // puts toes and heels somewhere, scoring up to 0.5 (seen on a raised hand and on an air conditioner)

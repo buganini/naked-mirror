@@ -6,17 +6,18 @@ an edit may not show after a reload. (The deployed site does not need this: its 
 
     python3 tools/serve.py [port]      # default 8731
 
-When ONNX Runtime is installed for this Python (`make run` sees to that), the server also runs the RTMW3D
-models in `.cache/rtmw/` for the page, which is several times faster than running them in the browser:
+When ONNX Runtime is installed for this Python (`make run` sees to that), the server also runs the pose
+models it finds for the page (RTMW3D in `.cache/rtmw/`, NLF in `.cache/nlf/`), which is several times
+faster than running them in the browser:
 
     GET  /infer               what can be run here: {"models": [...], "providers": [...]}
-    POST /infer?model=<file>  body: the 288×384 crop as RGBA bytes; answer: 133×3 keypoints then 133
-                              scores, 32-bit floats; the backend used is in the X-Provider header
+    POST /infer?model=<file>  body: the crop as RGBA bytes (288×384 for RTMW3D, 256×256 for NLF); answer:
+                              133×3 keypoints then 133 scores, 32-bit floats; the backend used is in the
+                              X-Provider header
 
 It listens on 127.0.0.1 only, so the camera's frames never leave this computer.
 """
 import json
-import re
 import sys
 import threading
 from functools import partial
@@ -25,9 +26,17 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / '.cache' / 'rtmw'
-NAME = re.compile(r'rtmw3d-l-fp32\.onnx')  # the 16-bit files lose depth on a GPU (see NOTES.md)
-IN_W, IN_H = 288, 384
+# Each model: where its file is kept, the crop it is shown (width, height), and what is taken from and
+# divided into each colour before it goes in. RTMW3D's 16-bit files are left out: they lose depth on a GPU
+# (see NOTES.md). NLF's file is made by tools/convert-nlf.py and takes the colours as they are.
+MODELS = {
+    'rtmw3d-l-fp32.onnx': ('rtmw', (288, 384), [123.675, 116.28, 103.53], [58.395, 57.12, 57.375]),
+    'nlf-s.onnx': ('nlf', (256, 256), [0, 0, 0], [1, 1, 1]),
+}
+
+
+def place(file):
+    return ROOT / '.cache' / MODELS[file][0] / file
 
 try:
     import numpy as np
@@ -55,7 +64,7 @@ def session(file):
     with lock:
         if file not in sessions:
             ort.set_default_logger_severity(3)
-            made = ort.InferenceSession(str(MODELS / file), providers=providers())
+            made = ort.InferenceSession(str(place(file)), providers=providers())
             print(f'{file} on {made.get_providers()[0]}', flush=True)
             sessions[file] = (made, threading.Lock())
         return sessions[file]
@@ -63,8 +72,9 @@ def session(file):
 
 def infer(file, rgba):
     made, one = session(file)
-    pixels = np.frombuffer(rgba, np.uint8).reshape(IN_H, IN_W, 4)[:, :, :3].astype(np.float32)
-    pixels = (pixels - np.array([123.675, 116.28, 103.53], np.float32)) / np.array([58.395, 57.12, 57.375], np.float32)
+    _, (width, height), mean, spread = MODELS[file]
+    pixels = np.frombuffer(rgba, np.uint8).reshape(height, width, 4)[:, :, :3].astype(np.float32)
+    pixels = (pixels - np.array(mean, np.float32)) / np.array(spread, np.float32)
     with one:  # one frame at a time through a model
         answer = dict(zip([o.name for o in made.get_outputs()], made.run(None, {made.get_inputs()[0].name: pixels.transpose(2, 0, 1)[None]})))
     body = answer['keypoints'].astype('<f4').tobytes() + answer['scores'].astype('<f4').tobytes()
@@ -90,18 +100,19 @@ class Fresh(SimpleHTTPRequestHandler):
             return super().do_GET()
         if not ort:
             return self.answer(404, b'ONNX Runtime is not installed', 'text/plain')
-        found = sorted(p.name for p in MODELS.glob('*.onnx') if NAME.fullmatch(p.name))
+        found = sorted(file for file in MODELS if place(file).is_file())
         self.answer(200, json.dumps({'models': found, 'providers': [name for name, _ in providers()]}).encode(), 'application/json')
 
     def do_POST(self):
         url = urlparse(self.path)
         file = parse_qs(url.query).get('model', [''])[0]
-        if url.path != '/infer' or not ort or not NAME.fullmatch(file) or not (MODELS / file).is_file():
+        if url.path != '/infer' or not ort or file not in MODELS or not place(file).is_file():
             return self.answer(404, b'no such model here', 'text/plain')
-        if int(self.headers.get('Content-Length', 0)) != IN_W * IN_H * 4:
-            return self.answer(400, b'expected 288x384 RGBA', 'text/plain')
+        width, height = MODELS[file][1]
+        if int(self.headers.get('Content-Length', 0)) != width * height * 4:
+            return self.answer(400, f'expected {width}x{height} RGBA'.encode(), 'text/plain')
         try:
-            body, provider = infer(file, self.rfile.read(IN_W * IN_H * 4))
+            body, provider = infer(file, self.rfile.read(width * height * 4))
         except Exception as error:  # the page falls back to running the model itself
             print(error, flush=True)
             return self.answer(500, str(error).encode(), 'text/plain')
@@ -115,5 +126,5 @@ class Fresh(SimpleHTTPRequestHandler):
 if __name__ == '__main__':
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8731
     print(f'http://localhost:{port}/  (serving {ROOT}, nothing cached)')
-    print('RTMW3D runs here: ' + ', '.join(name for name, _ in providers()) if ort else 'RTMW3D runs in the browser (no ONNX Runtime for this Python; `make run` installs it)', flush=True)
+    print('Pose models run here: ' + ', '.join(name for name, _ in providers()) if ort else 'Pose models run in the browser (no ONNX Runtime for this Python; `make run` installs it)', flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), partial(Fresh, directory=str(ROOT))).serve_forever()
