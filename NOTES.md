@@ -1212,3 +1212,53 @@ In the viewer, 4.3 lists 19 head muscles against 3.0's 24, and the ones missing 
 shows expressions with: orbicularis oculi and oris, frontalis, temporalis, the pterygoids. The 4.0 parts
 list (as far as it was read) has none of them either. The 4.0 release note says the skeleton was reworked
 and gives no reason. 3.0's swapped names for the two parts of orbicularis oculi are the same in the viewer.
+
+### Larger 3D pose models, looked at for a local-only server (December 2026)
+
+The user asked about Meta's pose models, then set the frame: a server on the user's own machine only, so
+nothing leaves it and nothing is hosted. This machine is an M2 with 16 GB. Nothing here changed the page;
+MediaPipe stays the default.
+
+- **Sapiens2** (Meta, April 2026). No "Sapiens 3D" exists: it is 2D pose (308 keypoints) plus a separate
+  pointmap model (a 3D point per pixel), so two backbones and a person detector. The pointmap is the skin's
+  surface, not joint centres, and has nothing for hidden joints, so joint depth would still be guessed.
+  The smallest (0.4B) is 1.26 TFLOPs a frame at 1024x768: estimated at about a frame every two seconds
+  here for both models (from the FLOPs, not measured). Its licence forbids "biometric processing". The
+  first Sapiens' weights are CC BY-NC. Not tried.
+- **SAM 3D Body** (Meta, November 2025). The output fits: 3D joints with rotations, hands and feet, camera
+  translation and focal length, from one image; no face landmarks, no smoothing over time. ViT-H (631M,
+  1.7 GB) or DINOv3-H+ (840M, 2.1 GB) plus a 0.7 GB rig file. SAM License: use, change and redistribute,
+  no non-commercial clause. Both checkpoints are gated on Hugging Face with manual approval, and this
+  machine has no login, so it has **not been run**. The official code assumes CUDA in ten lines of three
+  files (changed in a scratch copy, untested). It takes a person box and camera intrinsics from outside,
+  so Detectron2 and MoGe2 can be left out. The paper behind "Fast SAM 3D Body" says the original takes
+  seconds a frame and reports about 65 ms on an RTX 5090 for its own version.
+- **CameraHMR, HMR2.0b** (the other rows of SAM 3D Body's comparison). Both ViT-H, both need a registration
+  (CameraHMR's files; the SMPL model for HMR2.0), body only without fingers. Not tried.
+- **NLF** (Sárándi and Pons-Moll, NeurIPS 2024; github.com/isarandi/nlf). Code MIT, models "for
+  noncommercial research use" (so not for the published page; read conservatively, the release says no
+  more than that). EfficientNetV2-S, one 298 MB TorchScript file with its own detector, no login. **Run**
+  on the six stored frames `s1`-`s6` (`nlf_s_multi_0.2.2.torchscript`, kept in `.cache/nlf/` with the
+  result sheet):
+  - Shoulders and elbows land within 10 to 130 px of MediaPipe's (in a 1280-wide picture); both look
+    right by eye. Wrists: better than MediaPipe in two frames, short of the wrist in one, and the whole
+    arm beside the fist in another.
+  - Fingers: SMPL-X hand joints come out as a coarse cluster, off the hand when it is a fist. Not a
+    replacement for MediaPipe's hands.
+  - Bone lengths over the six frames vary by 20 to 25 mm after its body-model fit (37 to 145 mm raw)
+    against 130 to 320 mm in MediaPipe's `world`. Not a fair win: the rig does not use `world` lengths,
+    it places atlas-length bones on the line of sight.
+  - The arm out of the picture is put 100 to 400 mm in front of the shoulders where MediaPipe puts it
+    beside or behind them. No ground truth, so neither is known to be right.
+  - These frames are upper-body close-ups, the worst case for a model that expects the whole person
+    (its own uncertainty is 75 to 420). Whole-body frames were not tested.
+  - Running it: the file is fixed to half precision, which is slow on a CPU (3.4 s a frame, so no speed
+    figure worth keeping); on the Mac's GPU it stops at float64 operations; a tight person box overflows
+    to NaN and the fit fails in an SVD, a box 25% wider on each side works; its detector found nobody in
+    any of the six close-ups; PyTorch 2.16 no longer loads TorchScript the usual way, 2.6 does.
+  - In the browser: no ONNX or TF.js build is published. The pose model alone is 106 MB, so a conversion
+    is plausible but was not attempted.
+
+Where it stands: no option was added. NLF did not clearly beat MediaPipe on these frames and is worse
+for hands. SAM 3D Body is the one whose output would replace the depth guessing, and it waits on the
+user's access to the weights.
