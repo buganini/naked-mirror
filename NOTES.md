@@ -1202,3 +1202,13 @@ see-through and write their depth, and they were always drawn in the atlas's ord
 early and in front stopped the ones behind it from being drawn, on whichever side the turn put it in
 front. They are now given a draw order every frame from the depth of their posed middle (`middleOf`),
 furthest first.
+
+### Why BodyParts3D 3.0 and not 4.x
+
+Decided with the user: stay on 3.0. The archive's last whole release is 4.0 (2013); 4.1 to 4.3 exist only
+in the site's viewer, part by part (4.3 is marked a beta still under inspection; a trailing "i", as in
+4.3i, means the FMA tree was augmented by DBCLS so small parts aggregate into larger ones: same meshes).
+In the viewer, 4.3 lists 19 head muscles against 3.0's 24, and the ones missing are the ones this page
+shows expressions with: orbicularis oculi and oris, frontalis, temporalis, the pterygoids. The 4.0 parts
+list (as far as it was read) has none of them either. The 4.0 release note says the skeleton was reworked
+and gives no reason. 3.0's swapped names for the two parts of orbicularis oculi are the same in the viewer.
