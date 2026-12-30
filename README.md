@@ -59,6 +59,12 @@ The 3D model is **BodyParts3D**, © The Database Center for Life Science (DBCLS)
 - SHA-256 of the archive as downloaded in December 2026: `5ca7f9c4e1663174dfedc8d5a4e8f7efdc7779fd3df307c2c85a4f768ccc5edc`
 - Reference: Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Res. 2009;37:D782–D785.
 
+**Why release 3.0.** It is not the newest, and that is on purpose:
+
+- Release 4.x leaves out muscles this page needs. In the site's viewer, 4.3 lists 19 muscles of the head where 3.0 lists 24; the missing ones are the muscles of expression and of chewing (orbicularis oculi and oris, frontalis, temporalis, the pterygoids). The 4.0 parts list, as far as it was read, has none of them either. The 4.0 release note says the skeleton was reworked to make room for the organs and does not say why these are gone.
+- The last release published as a whole archive is 4.0 (2013). Releases 4.1 to 4.3 exist only in the viewer, part by part, and 4.3 is marked there as a beta still under inspection. (A trailing "i", as in 4.3i, means the FMA tree was augmented by DBCLS so that small parts aggregate into larger ones; the meshes are the same.)
+- 3.0 comes as one polygon-reduced archive with a table of names and a part-of tree, which is all the build needs.
+
 The model files are **not in this repository**. `tools/build-models.mjs` downloads the release and derives them; the derived files are a modified form of BodyParts3D and carry the same licence. What the script changes: it keeps the skeletal and muscular parts (organs, vessels, nerves, eyes and gums are left out), thins every mesh by vertex clustering (about 4.4 million triangles down to 1 million), stores positions as 16-bit numbers, works out joint centres from the bones, gives every vertex its skinning weights, and packs the result into `models/anatomy.json` (index, 0.14 MB) and `models/anatomy.bin.zst` (9.7 MB, 5.3 MB after Zstandard at level 19). The browser decompresses it with [compress-utils](https://github.com/dupontcyborg/compress-utils) (its decompress-only zstd build).
 
 One correction is made to the names: BodyParts3D 3.0 has the orbital and palpebral parts of orbicularis oculi under each other's names (its "orbital part" is the inner mesh, on the lids), and the build exchanges them.
