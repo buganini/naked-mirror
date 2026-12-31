@@ -460,6 +460,18 @@ What this changes elsewhere:
   has the head, so it is a weaker second opinion than the figures under *When the pose model is wrong* show.
 - The pose model inside the bundle is not named; the whole bundle is smaller than the heavy pose model was.
 
+### The three models kept as a choice (the user: add back the option that did not use holistic)
+
+"MediaPipe pose + hands + face, separately" in the tracker list runs what the page ran before: BlazePose
+(`pose_landmarker_heavy`, or `_full` on a phone), `hand_landmarker` with two hands, and `face_landmarker`,
+now on tasks-vision 1.5.0 like the rest. Holistic stays the default. Each model loads when a region first
+needs it, and the hand model's own "Left"/"Right" goes to the rig as it did.
+
+Checked with two stored frames fed in as the camera: all three load, and the body, a spread hand, a fist
+and the face are drawn. On the close-up with an arm across the picture the pose model alone made the body
+too small under the head. Speed was not measured: in the test pane the default holistic model showed 1
+to 2 frames a second as well, so the pane says nothing about either. A real camera was not tried.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the

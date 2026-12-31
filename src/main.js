@@ -9,7 +9,13 @@ const MODEL_BASE = 'https://storage.googleapis.com/mediapipe-models';
 // One bundle for the body, both hands and the face: the hands and the face are looked for where the body
 // has them, so all three belong to the same person
 const HOLISTIC_MODEL = `${MODEL_BASE}/holistic_landmarker/holistic_landmarker/float16/1/holistic_landmarker.task`;
-// The face model on its own, for when RTMW3D finds the body
+// The models holistic took the place of, each run on its own on the whole picture and each finding its own
+// person: BlazePose for the body (the heavy one; phones, for which it is too slow, get the full one), and
+// the hand model. Kept as a choice of tracker.
+const POSE_VARIANT = matchMedia('(pointer: coarse)').matches ? 'full' : 'heavy';
+const POSE_MODEL = `${MODEL_BASE}/pose_landmarker/pose_landmarker_${POSE_VARIANT}/float16/1/pose_landmarker_${POSE_VARIANT}.task`;
+const HAND_MODEL = `${MODEL_BASE}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`;
+// The face model on its own, for when RTMW3D finds the body, and for the separate models
 const FACE_MODEL = `${MODEL_BASE}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`;
 
 const $ = (id) => document.getElementById(id);
@@ -104,10 +110,14 @@ async function createTask(pick, modelAssetPath, extra) {
 }
 
 // The holistic model serves every region. It has no part that can be left out, so a region that is not
-// wanted is still worked out and only its answer is dropped. The face model alone goes with RTMW3D.
-const detectors = { holistic: null, face: null };
-const loading = { holistic: null, face: null };
+// wanted is still worked out and only its answer is dropped. The face model alone goes with RTMW3D; the
+// pose and hand models, with the face model, are the separate-models choice, where a region that is not
+// wanted is not worked out.
+const detectors = { holistic: null, face: null, pose: null, hands: null };
+const loading = { holistic: null, face: null, pose: null, hands: null };
 const loaders = {
+  pose: () => createTask((lib) => lib.PoseLandmarker, POSE_MODEL, { numPoses: 1, outputSegmentationMasks: true }),
+  hands: () => createTask((lib) => lib.HandLandmarker, HAND_MODEL, { numHands: 2 }),
   holistic: () => createTask((lib) => lib.HolisticLandmarker, HOLISTIC_MODEL, { outputFaceBlendshapes: true, outputPoseSegmentationMasks: true }),
   face: () => createTask((lib) => lib.FaceLandmarker, FACE_MODEL, { numFaces: 1, outputFaceBlendshapes: true }),
 };
@@ -134,6 +144,9 @@ function ensureDetector(region) {
 
 const trackerSelect = $('optTracker');
 trackerSelect.add(new Option('MediaPipe (14 MB) (Best)', 'mediapipe'));
+// What the page used before holistic: three models, each on the whole picture (see NOTES.md)
+const SEPARATE = 'mediapipe-separate';
+trackerSelect.add(new Option(`MediaPipe pose ${POSE_VARIANT} + hands + face, separately (${POSE_VARIANT === 'heavy' ? 42 : 21} MB)`, SEPARATE));
 // The published page leaves RTMW3D out: an experiment, large, and too slow without WebGPU. It is still
 // listed there, greyed out, so it is plain that a checkout has it.
 const published = /^[0-9a-f]{7,}$/.test($('build').dataset.version);
@@ -150,9 +163,11 @@ trackerSelect.addEventListener('change', () => localStorage.setItem('tracker', t
 
 let rtmw = null; // the RTMW3D tracker in use, once loaded
 let rtmwWanted = null; // the model file asked for, or null for MediaPipe
+let separate = false; // MediaPipe's three models in place of its holistic one
 
 function chooseTracker() {
-  const file = trackerSelect.value === 'mediapipe' ? null : trackerSelect.value;
+  separate = trackerSelect.value === SEPARATE;
+  const file = trackerSelect.value === 'mediapipe' || separate ? null : trackerSelect.value;
   if (file === rtmwWanted) return;
   rtmwWanted = file;
   rtmw?.release();
@@ -191,9 +206,9 @@ function showTracking() {
   }
   trackingEl.hidden = mode !== 'camera';
   if (mode !== 'camera') return;
-  const label = [...trackerSelect.options].find((option) => option.value === (rtmwWanted ?? 'mediapipe'))?.textContent ?? '';
+  const label = [...trackerSelect.options].find((option) => option.value === (rtmwWanted ?? (separate ? SEPARATE : 'mediapipe')))?.textContent ?? '';
   const fps = `${perSecond.toFixed(0)} fps`;
-  if (!rtmwWanted) trackingEl.textContent = `${label} · holistic · ${fps}`;
+  if (!rtmwWanted) trackingEl.textContent = separate ? `${label} · ${fps}` : `${label} · holistic · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
   else trackingEl.textContent = `${label} · ${rtmw.where} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
   // the pose model's answer was thrown out for disagreeing with the face, and the last good one is being carried
@@ -314,6 +329,32 @@ function detect(now) {
         if (answer.raw.image) out.shot = { image: answer.raw.image }; // no silhouette comes with RTMW3D
       }
     }
+  } else if (separate) {
+    // Three models one after another on the same frame. The pose model serves the arms, torso and legs,
+    // the hand model only the arms; each loads when a region first needs it.
+    const first = (list) => (list?.[0]?.length ? list[0] : null);
+    if (want.arms || want.torso || want.legs) {
+      if (detectors.pose) {
+        analysed++;
+        const result = detectors.pose.detectForVideo(video, now);
+        out.pose = first(result.landmarks);
+        out.world = first(result.worldLandmarks);
+        const mask = result.segmentationMasks?.[0];
+        if (shotWanted) out.shot = shoot(mask);
+        if (mask) {
+          if (out.pose && maskTurn++ % 12 === 0) out.mask = { data: mask.getAsFloat32Array().slice(), width: mask.width, height: mask.height };
+          mask.close();
+        }
+      } else ensureDetector('pose');
+    }
+    if (want.arms) {
+      if (detectors.hands) {
+        const hands = detectors.hands.detectForVideo(video, now);
+        out.hands = hands.landmarks;
+        // which hand each is, as the hand model names it; the rig sorts out which wrist it belongs to
+        out.handedness = hands.handedness?.map((names) => names[0]?.categoryName ?? null) ?? [];
+      } else ensureDetector('hands');
+    }
   } else if (want.arms || want.torso || want.legs || want.face) {
     if (detectors.holistic) {
       analysed++;
@@ -341,7 +382,7 @@ function detect(now) {
       }
     } else ensureDetector('holistic');
   }
-  if (want.face && rtmwWanted) {
+  if (want.face && (rtmwWanted || separate)) {
     if (detectors.face) {
       const face = detectors.face.detectForVideo(video, now);
       out.face = face.faceLandmarks[0] ?? null;
@@ -406,7 +447,7 @@ $('btnCopy').addEventListener('click', async () => {
     }
     shot = lastResult.shot;
     shotWanted = false;
-  } else if (mode === 'camera' && !rtmwWanted && detectors.holistic && video.readyState >= 2) {
+  } else if (mode === 'camera' && !rtmwWanted && (separate ? detectors.pose : detectors.holistic) && video.readyState >= 2) {
     shotWanted = true;
     if (paused) {
       // nothing is being analysed, so the frozen frame is analysed once more for its picture and silhouette
@@ -437,7 +478,7 @@ $('btnCopy').addEventListener('click', async () => {
     eyes: renderer.eyes?.(),
     // true when the pose above was thrown out and the last good one drawn instead
     held: renderer.held() || undefined,
-    tracker: rtmwWanted ?? 'mediapipe',
+    tracker: rtmwWanted ?? (separate ? SEPARATE : 'mediapipe'),
     // which build drew it (the deploy's commit; 'local' when served from a checkout)
     build: /^[0-9a-f]{7,}$/.test($('build').dataset.version) ? $('build').dataset.version : 'local',
     // what RTMW3D itself gave, before it was turned into the landmarks above: 133 × [x px, y px, depth m, score]
