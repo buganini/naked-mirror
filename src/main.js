@@ -143,10 +143,11 @@ function ensureDetector(region) {
 // it. Chosen on the welcome card and remembered.
 
 const trackerSelect = $('optTracker');
-trackerSelect.add(new Option('MediaPipe (14 MB) (Best)', 'mediapipe'));
+trackerSelect.add(new Option('MediaPipe holistic (14 MB)', 'mediapipe'));
 // What the page used before holistic: three models, each on the whole picture (see NOTES.md)
+// Marked the best of the choices: the user's judgement after trying both on a camera
 const SEPARATE = 'mediapipe-separate';
-trackerSelect.add(new Option(`MediaPipe pose ${POSE_VARIANT} + hands + face, separately (${POSE_VARIANT === 'heavy' ? 42 : 21} MB)`, SEPARATE));
+trackerSelect.add(new Option(`MediaPipe pose ${POSE_VARIANT} + hands + face, separately (${POSE_VARIANT === 'heavy' ? 42 : 21} MB) (Best)`, SEPARATE));
 // The published page leaves RTMW3D out: an experiment, large, and too slow without WebGPU. It is still
 // listed there, greyed out, so it is plain that a checkout has it.
 const published = /^[0-9a-f]{7,}$/.test($('build').dataset.version);

@@ -472,6 +472,9 @@ and the face are drawn. On the close-up with an arm across the picture the pose 
 too small under the head. Speed was not measured: in the test pane the default holistic model showed 1
 to 2 frames a second as well, so the pane says nothing about either. A real camera was not tried.
 
+The user, after trying both: the separate models are the best. "(Best)" moved from holistic to this
+choice in the list and the README. Holistic is still what the page starts with.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the
