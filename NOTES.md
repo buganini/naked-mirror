@@ -551,6 +551,42 @@ drawn), and u9, where the pose model itself puts the elbow (visibility 0.35, pre
 a forearm that comes straight at the camera; the real elbow is off the bottom corner. Before this change
 u9 drew a thin arm to a made-up elbow, after it an arm bent at the model's elbow: wrong either way.
 
+### The hand behind the head
+
+`u10`: chin in hand, the palm cupping the cheek, the elbow on a table below the picture (elbow presence
+0.07, wrist presence 0.95, hand found). The hand was drawn at the nape of the neck, with no arm.
+
+With no elbow the hand is placed on its own, and its depth came only from how big it looked: palm (wrist
+to middle knuckle) 109 px over the atlas's 77.8 mm is 1.40 px/mm, against a body at 1.76 px/mm by its
+shoulders, so the hand was taken as a fifth further away than the shoulders — 16 cm behind them. The palm
+was not small, it was tilted: leaning back against the face, about 46° out of the plane of the picture.
+A flat measure can only err that way (a tilted hand looks shorter, never longer), so the size gives the
+furthest a hand can be, not where it is.
+
+Three changes, all on the lone hand except the last:
+
+- **No further off than the pose model's wrist.** The pose model had this wrist level with its ears, which
+  is right. Where the lone hand was matched to a pose wrist that is in the picture, the hand's depth is the
+  nearer of the two.
+- **By the head, measured from the head that is drawn.** The head stands on the neck and is not drawn where
+  the pose model has it: here 13 cm behind the pose model's ears (the head leaning into the hand is not
+  carried over). Level with the pose model's ears, the wrist went in front of the nose. So within half a
+  face of the head in the picture (fading out to a face and a half), the wrist keeps its depth against
+  the pose model's ears and that is applied to the drawn ears.
+- **The tilt is taken out of the size** (lone hands and hands on an arm alike). The hand model also gives
+  its points in metres about the hand's middle; each measure's flat length over its full length is its
+  tilt. Its picture points' own z barely show it (14° here). Over ten stored pictures the palm's ratio ran
+  0.65 to 1.0. Only the ratio is used: the hand those points describe is not one size (palm 86 to 117 mm
+  for one person), so they say nothing about distance by themselves. Palm and width are averaged by how
+  flat each lies, floor one third. Copy frame writes the points as `handsWorld`, and a replay uses them;
+  frames without them (all the stored ones, and the RTMW3D, NLF and 2D trackers) size a hand as before.
+
+Checked through the live pipeline with a stored picture as the camera: u10 has its hand at the face with
+a forearm running down out of the picture; u1, u3 and u8 keep their arms where the picture has them. Not
+right yet: from the side the hand stands in front of the mouth and nose, some 8 cm forward of the cheek it
+rests on — the dome that keeps hands out of the face pushes it there. The elbow is still the made-up one
+(down, a little out and back); the real one is forward, on the table.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the

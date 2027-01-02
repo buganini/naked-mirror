@@ -353,6 +353,7 @@ function detect(now) {
       if (detectors.hands) {
         const hands = detectors.hands.detectForVideo(video, now);
         out.hands = hands.landmarks;
+        out.handsWorld = hands.worldLandmarks; // the same points in metres, about the hand's own middle
         // which hand each is, as the hand model names it; the rig sorts out which wrist it belongs to
         out.handedness = hands.handedness?.map((names) => names[0]?.categoryName ?? null) ?? [];
       } else ensureDetector('hands');
@@ -374,8 +375,9 @@ function detect(now) {
       }
       if (want.arms) {
         // The model's left hand is the one at the body's left wrist, so it is the person's own left
-        const found = [['Left', first(result.leftHandLandmarks)], ['Right', first(result.rightHandLandmarks)]].filter(([, hand]) => hand);
+        const found = [['Left', first(result.leftHandLandmarks), first(result.leftHandWorldLandmarks)], ['Right', first(result.rightHandLandmarks), first(result.rightHandWorldLandmarks)]].filter(([, hand]) => hand);
         out.hands = found.map(([, hand]) => hand);
+        out.handsWorld = found.map(([, , world]) => world);
         out.handedness = found.map(([side]) => side);
       }
       if (want.face) {
@@ -473,9 +475,11 @@ $('btnCopy').addEventListener('click', async () => {
     world: round(from.world),
     // MediaPipe's other score for each pose landmark: the chance that it is in the picture at all, where
     // visibility (the fourth number of `pose`) is the chance that it is in the picture and not covered.
-    // The page does not use it; it is copied to see whether it tells a covered arm from a made-up one.
+    // The rig goes by it for an arm whose hand the hand model has found.
     presence: from.pose?.some((p) => p.presence != null) ? from.pose.map((p) => Math.round((p.presence ?? 0) * 100) / 100) : undefined,
     hands: from.hands?.map(round) ?? null,
+    // each hand's points in metres about its own middle, which say how far it is tilted out of the picture
+    handsWorld: from.handsWorld?.some((hand) => hand) ? from.handsWorld.map((hand) => (hand ? round(hand).map((p) => p.slice(0, 3)) : null)) : undefined,
     handedness: from.handedness ?? null,
     face: round(from.face),
     // the face model's expression scores, and what the rig made of the eyes (lids shut 0–1, brow and cheek
@@ -537,7 +541,7 @@ window.__show = (captured, blend = {}) => {
   // (a frame copied with presences gets them back on its pose landmarks)
   const pose = points(captured?.pose);
   captured?.presence?.forEach((presence, i) => pose[i] && (pose[i].presence = presence));
-  shown = captured && { pose, world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
+  shown = captured && { pose, world: points(captured.world), hands: (captured.hands ?? []).map(points), handsWorld: captured.handsWorld?.map(points) ?? null, handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
   if (captured?.size) setStageSize(...captured.size);
 };
 

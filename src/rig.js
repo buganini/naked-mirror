@@ -171,7 +171,7 @@ export function createRig(meta) {
   // solve({ pose, hands, face, blend }, w, h, seconds) → { matrices: number[16][] by segment index (null
   // where the picture gives nothing to go by), angles, centre, scale }
   const guard = createPoseGuard();
-  function solve({ pose: poseSeen, hands, handedness, face, blend, mask, focal, world: worldSeen }, w, h, t) {
+  function solve({ pose: poseSeen, hands, handsWorld, handedness, face, blend, mask, focal, world: worldSeen }, w, h, t) {
     // (a pose the face model contradicts gives way to the last one it did not: see guard.js)
     const { pose, world, held } = guard(poseSeen, worldSeen, face, w, h);
     // The camera: a pinhole on the picture's axis, `lensLength` pixels in front of the plane the hips are
@@ -285,15 +285,43 @@ export function createRig(meta) {
       }
       return end;
     };
-    const freeHand = (to, hand, side) => {
+    // How big a hand looks: pixels to the atlas millimetre, by its palm's length (wrist to middle knuckle) and
+    // its width (index to little knuckle). `shown(a, b)` is how far apart two of its points are in the picture.
+    // A hand tilted out of the plane of the picture looks shorter than it is. The hand model's points in
+    // metres say by how much — each length lying flat over that length in full — and that is taken out
+    // (its flat picture points barely show it: 14° on a palm these had at 46°). Only the tilt is taken
+    // from them: the hand they describe is not one size (its palm 86 to 117 mm on one person over ten
+    // frames). Each measure counts by how flat it lies, down to a third, past which it is mostly noise.
+    // Without those points it is the larger of the two measures, the less tilted as a rule.
+    const handLooks = (hand, side, shown) => {
+      const j = J[side];
+      const world = handsWorld?.[hands?.indexOf(hand) ?? -1];
+      const measures = [
+        [0, 9, len(sub(j.middleKnuckle, j.wrist))],
+        [5, 17, len(sub(j.indexKnuckle, j.pinkyKnuckle))],
+      ].map(([a, b, atlas]) => {
+        const full = world?.[a] && world?.[b] ? Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y, world[a].z - world[b].z) : 0;
+        return [shown(a, b) / atlas, full > 1e-6 ? Math.max(Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y) / full, 1 / 3) : null];
+      });
+      if (measures.some(([, flat]) => flat === null)) return Math.max(...measures.map(([looks]) => looks));
+      return measures.reduce((sum, [looks, flat]) => sum + looks * flat, 0) / measures.reduce((sum, [, flat]) => sum + flat * flat, 0);
+    };
+    // `nearest`: a depth the hand is no further away than (the pose model's for this wrist, where it has one)
+    const freeHand = (to, hand, side, nearest = null) => {
       const j = J[side];
       const atlasKnuckles = sub(j.indexKnuckle, j.pinkyKnuckle);
       const atlasPalm = sub(j.middleKnuckle, j.wrist);
       const at = (i) => smooth(`${side}free${i}`, [hand[i].x * w, (1 - hand[i].y) * h, -(hand[i].z ?? 0) * w]);
       const shown = (a, b) => Math.hypot(at(a)[0] - at(b)[0], at(a)[1] - at(b)[1]);
-      const looks = Math.max(shown(0, 9) / len(atlasPalm), shown(5, 17) / len(atlasKnuckles));
+      const looks = handLooks(hand, side, shown);
       if (!(looks > 0)) return null;
-      const depth = state.scale && lensLength < 1e8 ? clamp(lensLength * (1 - state.scale / looks), -lensLength * 0.5, lensLength * 0.8) : 0;
+      // How big the hand looks says how far away it is — at the furthest. A hand tilted out of the plane of
+      // the picture looks smaller than it is and never bigger, so its size can only put it too far: one
+      // cupping a cheek, its palm a quarter short, was drawn 16 cm behind the shoulders, at the nape of the
+      // neck, while the pose model had that wrist level with the ears, where it was. So the hand is taken
+      // no further off than the pose model has its wrist.
+      const bySize = state.scale && lensLength < 1e8 ? clamp(lensLength * (1 - state.scale / looks), -lensLength * 0.5, lensLength * 0.8) : 0;
+      const depth = nearest == null ? bySize : Math.max(bySize, Math.min(smooth(`${side}freeNear`, [0, 0, nearest])[2], lensLength * 0.8));
       const H = (i) => lens(at(i), handZ(depth, at(i)[2]));
       const [wrist, index, middle, pinky] = [H(0), H(5), H(9), H(17)];
       const palm = sub(middle, wrist);
@@ -818,7 +846,7 @@ export function createRig(meta) {
         if (hasWrist && handOf[side]?.hand && lensLength < 3 * w) {
           const seenHand = handOf[side].hand;
           const flat = (i) => [seenHand[i].x * w, seenHand[i].y * h, 0];
-          const looks = Math.max(len(sub(flat(9), flat(0))) / len(sub(j.middleKnuckle, j.wrist)), len(sub(flat(5), flat(17))) / len(sub(j.indexKnuckle, j.pinkyKnuckle)));
+          const looks = handLooks(seenHand, side, (a, b) => len(sub(flat(a), flat(b))));
           // Known, that is, once this person's hand has been measured against the atlas's. Theirs is not
           // the atlas's size, and the hand model's wrist is not the atlas's wrist joint: taken as equal, a
           // hand in the plane of the body read a fifth to a half too big, which put every wrist a hand's
@@ -1247,7 +1275,26 @@ export function createRig(meta) {
       if (armed.has(hand) || twice.has(hand)) return;
       const side = Object.keys(handOf).find((name) => handOf[name].hand === hand) ?? sideOf(n);
       if (!side || get(`${side} hand`)) return;
-      if (!freeHand(out, hand, side)) return;
+      // (the pose model's wrist, if this hand was matched to one that is in the picture)
+      const poseWrist = POSE[side === 'left' ? 'wristL' : 'wristR'];
+      const matched = handOf[side]?.hand === hand && there(poseWrist) && !ghost.has(poseWrist);
+      let nearest = matched && lensLength < 1e8 ? U(poseWrist)[2] : null;
+      // That depth is the pose model's, and the head is not drawn where the pose model has it: it stands on
+      // the neck, and on someone leaning their head into their hand it was 13 cm behind the pose model's
+      // ears. A hand at the head belongs with the head that is drawn — level with the pose model's ears, the
+      // wrist went in front of the nose. So by the head (in the picture: in full within half a face of it,
+      // not at all a face and a half away) the depth is taken from the ears that are drawn, by as much
+      // as the pose model has the wrist in front of its own.
+      const skull = get('head');
+      if (nearest != null && skull && seen(POSE.earL) && seen(POSE.earR)) {
+        const [earL, earR, bridge, chin] = [J.head.earLeft, J.head.earRight, J.head.nasion, J.head.chin].map((q) => apply(skull, q));
+        const centre = pixel(mid(bridge, chin));
+        const across = Math.hypot(pixel(earL)[0] - pixel(earR)[0], pixel(earL)[1] - pixel(earR)[1]) / 2;
+        const tall = Math.hypot(pixel(bridge)[0] - pixel(chin)[0], pixel(bridge)[1] - pixel(chin)[1]);
+        const r = Math.hypot((hand[9].x * w - centre[0]) / across, ((1 - hand[9].y) * h - centre[1]) / tall);
+        nearest += clamp(2.5 - r, 0, 1) * ((earL[2] + earR[2]) / 2 - (U(POSE.earL)[2] + U(POSE.earR)[2]) / 2);
+      }
+      if (!freeHand(out, hand, side, nearest)) return;
       out.hidden ??= new Set();
       for (const name of handParts(side)) {
         out.hidden.delete(name);
