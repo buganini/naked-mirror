@@ -513,6 +513,18 @@ Left as they were: u2 and u6 (the user's call), and the fist of u3, which is sti
 tasks-vision 1.5.0 also gives each pose landmark a `presence`, the chance it is in the picture at all,
 which the page drops. On u1 the covered wrist had visibility 0.40 and presence 0.997.
 
+Running the pose model again on the twelve frames that have a picture (u1 to u6 and s1 to s6, at the
+480 × 270 they were copied at, so the numbers are not those of the day): five points that are in the
+picture but covered had visibility 0.13 to 0.46 and presence 0.69 to 1.00; some 25 points off the edge had
+presence 0.00 to 0.44. So presence tells covered from out of the picture, which visibility does not. It
+does nothing for u4 and u5, whose elbows really are off the edge (0.24 and 0.14). Whether it is low for an
+arm the model makes up inside the picture is not known: none of the frames kept for that has a picture.
+u6 run as a single picture comes out right (nose 1.00), so that one was the tracking holding on to a wrong
+place from frame to frame, not the model misreading the picture.
+
+Copy frame now writes `presence`, 33 numbers, next to `pose`, for the two MediaPipe trackers (holistic
+gives it too). Nothing in the page uses it yet.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the

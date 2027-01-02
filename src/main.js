@@ -471,6 +471,10 @@ $('btnCopy').addEventListener('click', async () => {
     fov: options().fov,
     pose: round(from.pose),
     world: round(from.world),
+    // MediaPipe's other score for each pose landmark: the chance that it is in the picture at all, where
+    // visibility (the fourth number of `pose`) is the chance that it is in the picture and not covered.
+    // The page does not use it; it is copied to see whether it tells a covered arm from a made-up one.
+    presence: from.pose?.some((p) => p.presence != null) ? from.pose.map((p) => Math.round((p.presence ?? 0) * 100) / 100) : undefined,
     hands: from.hands?.map(round) ?? null,
     handedness: from.handedness ?? null,
     face: round(from.face),

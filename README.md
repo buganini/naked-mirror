@@ -6,7 +6,7 @@ Live: <https://buganini.github.io/naked-mirror/>
 
 ## Privacy
 
-Camera frames and detection results never leave the page. The one way anything gets out is by your own hand: *Copy frame* puts the current frame's landmarks, a small picture of it and your silhouette on your clipboard, for you to paste into a bug report if you choose. All processing runs in your browser (MediaPipe Tasks Vision compiled to WebAssembly, three.js for drawing); there is no backend and no code that uploads anything. The only network requests are one-way downloads: the page itself and its anatomy model, the MediaPipe, three.js and compress-utils libraries (jsDelivr), and the detection models (Google Storage).
+Camera frames and detection results never leave the page. The one way anything gets out is by your own hand: *Copy frame* puts the current frame's landmarks (with MediaPipe's visibility and presence for each body landmark), a small picture of it and your silhouette on your clipboard, for you to paste into a bug report if you choose. All processing runs in your browser (MediaPipe Tasks Vision compiled to WebAssembly, three.js for drawing); there is no backend and no code that uploads anything. The only network requests are one-way downloads: the page itself and its anatomy model, the MediaPipe, three.js and compress-utils libraries (jsDelivr), and the detection models (Google Storage).
 
 ### Tracking model
 
