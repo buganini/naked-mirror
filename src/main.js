@@ -534,7 +534,10 @@ function draw(input, now) {
 let shown = null;
 window.__show = (captured, blend = {}) => {
   const points = (list) => list?.map(([x, y, z, visibility]) => ({ x, y, z, visibility })) ?? null;
-  shown = captured && { pose: points(captured.pose), world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
+  // (a frame copied with presences gets them back on its pose landmarks)
+  const pose = points(captured?.pose);
+  captured?.presence?.forEach((presence, i) => pose[i] && (pose[i].presence = presence));
+  shown = captured && { pose, world: points(captured.world), hands: (captured.hands ?? []).map(points), handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
   if (captured?.size) setStageSize(...captured.size);
 };
 

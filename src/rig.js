@@ -193,7 +193,10 @@ export function createRig(meta) {
     // A wrist the hand model has a hand on is an arm that is in the picture, whatever visibility the pose
     // model gave it: for that wrist and its elbow a lower one will do (see the hand matching)
     const vouched = new Set();
-    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > (vouched.has(i) ? VOUCHED : 0.5) && !ghost.has(i);
+    // (by presence where the model gives one: visibility takes several frames to climb after the arm moves,
+    // 0.21 to 0.94 over ten frames on a wrist that had presence 0.98 from the first)
+    const there = (i) => (pose[i].presence != null ? pose[i].presence > 0.5 : (pose[i].visibility ?? 1) > VOUCHED);
+    const seen = (i) => !!pose && (vouched.has(i) ? there(i) : (pose[i].visibility ?? 1) > 0.5) && !ghost.has(i);
     const smooth = (id, raw) => raw.map((value, k) => {
       const key = `${id}/${k}`;
       if (!filters.has(key)) filters.set(key, new Smoother(k === 2 ? 0.5 : 1.2, k === 2 ? 0.004 : 0.02));
@@ -710,11 +713,22 @@ export function createRig(meta) {
         let best = null;
         for (const side of ['L', 'R']) {
           const i = POSE['wrist' + side];
-          if ((pose[i].visibility ?? 1) <= VOUCHED) continue;
+          if (!there(i)) continue;
           const d = Math.hypot((hand[0].x - pose[i].x) * w, (hand[0].y - pose[i].y) * h);
           if (d < 0.15 * diag && (!best || d < best.d)) best = { side, d };
         }
-        if (best) for (const part of ['wrist', 'elbow']) vouched.add(POSE[part + best.side]);
+        if (best) {
+          for (const part of ['wrist', 'elbow']) vouched.add(POSE[part + best.side]);
+          (state.vouch ??= {})[best.side] = { t, x: hand[0].x, y: hand[0].y };
+        }
+      }
+      // The hand model drops a hand for a frame or two (a fist most of all), and the arm went with it each
+      // time: the hand's word holds for half a second while the pose wrist stays where the hand was
+      for (const side of ['L', 'R']) {
+        const last = state.vouch?.[side];
+        const i = POSE['wrist' + side];
+        if (!last || vouched.has(i) || t - last.t > 0.5 || !there(i)) continue;
+        if (Math.hypot((last.x - pose[i].x) * w, (last.y - pose[i].y) * h) < 0.15 * diag) for (const part of ['wrist', 'elbow']) vouched.add(POSE[part + side]);
       }
     }
     if (pose && seen(POSE.wristL) && seen(POSE.wristR)) {

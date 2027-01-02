@@ -525,6 +525,32 @@ place from frame to frame, not the model misreading the picture.
 Copy frame now writes `presence`, 33 numbers, next to `pose`, for the two MediaPipe trackers (holistic
 gives it too). Nothing in the page uses it yet.
 
+### The arm that came and went
+
+Three more frames (`u7` a fist over the head, `u8` a hand reached at the camera, `u9` a fist by the brow
+with the forearm coming at the camera). Drawn again one at a time, u7 and u8 put the arm where the picture
+has it; what the user saw was an arm that flickered. Feeding the stored pictures to the page as a camera
+(a canvas stream in place of `getUserMedia`) and copying a frame every 0.7 s showed why:
+
+- Visibility climbs slowly after the arm moves. On u8 the wrist went 0.21, 0.41, 0.60, 0.69, 0.81 ... 0.94
+  over ten copies while its place did not change and its presence was 0.98 from the first. Under 0.25 the
+  hand did not vouch for the arm, and under 0.5 the arm needed it to.
+- The hand model drops a hand, a fist most of all (none found in 14 copies of u7 at this size), and once
+  called the right hand "Left". A hand with no pose wrist to match is placed by that label, so for that
+  frame the arm was drawn from the other shoulder.
+
+So a hand now vouches for an arm by the wrist's presence (over 0.5) where the model gives one, and the
+elbow and wrist of a vouched arm are taken by presence too; visibility over 0.25 stays as the test for
+frames copied without presences. The hand's word holds for half a second after the hand was last found,
+while the pose wrist stays within 0.15 of the diagonal of where the hand was. `__show` gives a copied
+frame's presences back to its landmarks.
+
+Checked live on the stored pictures: u8 has its arm 1.5 s after the pose changes, u1 keeps its forearm.
+Not fixed: u7 when the fist is never found (no hand, so the 0.5 and guessed-arm rules apply and no arm is
+drawn), and u9, where the pose model itself puts the elbow (visibility 0.35, presence 0.60) halfway along
+a forearm that comes straight at the camera; the real elbow is off the bottom corner. Before this change
+u9 drew a thin arm to a made-up elbow, after it an arm bent at the model's elbow: wrong either way.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the
