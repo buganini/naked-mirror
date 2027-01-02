@@ -477,6 +477,42 @@ choice in the list and the README, and then: make it the default. It is first in
 page starts with (42 MB to fetch, 21 on a phone, against holistic's 14); a tracker that fails to load
 falls back to it. A choice someone made before is still remembered.
 
+## An arm the hand model vouches for (January 2027)
+
+Six frames copied from a real camera with MediaPipe's separate models (kept as `.cache/frames/u1` to
+`u6`, not in git). Five drew the arm wrong and one the body:
+
+| Frame | In the picture | Drawn |
+|---|---|---|
+| u1 | forearm across the brow | upper arm and hand, no forearm between them |
+| u2 | seated, elbows just below the edge, no hand in view | no arms at all |
+| u3 | fist held up in front of the head | arm to a made-up elbow, fist drawn open |
+| u4 | hand by the ear, elbow just below the edge | a hand alone |
+| u5 | hand raised beside the face | forearm coming in from the side, wrist bent a right angle |
+| u6 | face close to the camera | head askew, a small trunk at the mouth |
+
+In u1, u3, u4 and u5 the pose model had the arm in the right place. What it gave low was `visibility`:
+elbows at 0.40, 0.34 and 0.46 and a wrist at 0.41. Visibility is MediaPipe's chance that a point is in the
+picture and not covered, not how sure it is of the place, and these were covered by the head or the hand
+or just off the edge. The rig took anything at 0.5 or under as not seen, and with the elbow gone it made
+one up, hanging from the shoulder, which is what bent the wrist in u5. Setting those landmarks to 0.9 by
+hand drew all four arms where the picture has them.
+
+The change: a hand the hand model finds within 0.15 of the diagonal of a pose wrist with visibility over
+0.25 vouches for that arm, and its wrist and elbow are then taken at over 0.25 (`VOUCHED` in `src/rig.js`)
+instead of 0.5. An arm with no hand found keeps 0.5, so the rule that a guessed arm is not drawn stands.
+
+Checked by drawing the frames again: u1 has its forearm across the brow, u3, u4 and u5 have the elbow
+where the picture has it. Of the 30-odd frames kept from before, only `freehand` meets the new rule (elbow
+0.34); it now draws the arm to the pose model's elbow, and has no picture to judge it by. Every other
+stored frame is untouched by the rule. Not tried on a live camera, where a visibility wavering about 0.25
+would make the arm come and go.
+
+Left as they were: u2 and u6 (the user's call), and the fist of u3, which is still drawn open.
+
+tasks-vision 1.5.0 also gives each pose landmark a `presence`, the chance it is in the picture at all,
+which the page drops. On u1 the covered wrist had visibility 0.40 and presence 0.997.
+
 ## Experiment: MoveNet's 2D against MediaPipe's
 
 Run offline on four captured frames with pictures (480 px wide, so one picture pixel is 2.7 px of the

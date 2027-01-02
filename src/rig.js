@@ -81,6 +81,10 @@ const POSE = {
   pinkyL: 17, pinkyR: 18, indexL: 19, indexR: 20, hipL: 23, hipR: 24, kneeL: 25, kneeR: 26,
   ankleL: 27, ankleR: 28, heelL: 29, heelR: 30, toeL: 31, toeR: 32,
 };
+// The visibility a pose landmark needs once the hand model has found that arm's hand (0.5 otherwise).
+// Visibility is MediaPipe's chance that the point is in the picture and not covered, not how sure it is
+// of the place: a covered elbow can be placed well and score low.
+const VOUCHED = 0.25;
 
 // [finger, its first hand landmark]: thumb 1–4, index 5–8, middle 9–12, ring 13–16, little 17–20
 const FINGERS = [['thumb', 1], ['index', 5], ['middle', 9], ['ring', 13], ['little', 17]];
@@ -186,7 +190,10 @@ export function createRig(meta) {
     // allowed right up against the camera, where the lens would blow it up across the whole picture.
     const handZ = (wrist, ahead) => Math.min(wrist + (ahead * Math.max(lensLength - wrist, 0)) / lensLength, lensLength * 0.85);
     const ghost = new Set(); // pose landmarks found to be a second claim on one hand (see the hand matching)
-    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > 0.5 && !ghost.has(i);
+    // A wrist the hand model has a hand on is an arm that is in the picture, whatever visibility the pose
+    // model gave it: for that wrist and its elbow a lower one will do (see the hand matching)
+    const vouched = new Set();
+    const seen = (i) => !!pose && (pose[i].visibility ?? 1) > (vouched.has(i) ? VOUCHED : 0.5) && !ghost.has(i);
     const smooth = (id, raw) => raw.map((value, k) => {
       const key = `${id}/${k}`;
       if (!filters.has(key)) filters.set(key, new Smoother(k === 2 ? 0.5 : 1.2, k === 2 ? 0.004 : 0.02));
@@ -692,6 +699,24 @@ export function createRig(meta) {
       }
     });
     const found = (hands ?? []).filter((hand) => !twice.has(hand));
+    // The pose model gives an arm held up by the head a low visibility (an elbow at 0.34 to 0.46 and a
+    // wrist at 0.41 on five captured frames: covered by the head or the hand, or just off the edge) while
+    // putting it in the right place, and the hand model finds the hand right
+    // on that wrist. Thrown out at 0.5, such an arm was drawn with a made-up elbow hanging from the shoulder,
+    // which bent the wrist a right angle to reach a hand raised beside the face, or with no forearm at all.
+    // So a hand found on a wrist the pose model gives some visibility lowers the bar for that arm.
+    if (pose) {
+      for (const hand of found) {
+        let best = null;
+        for (const side of ['L', 'R']) {
+          const i = POSE['wrist' + side];
+          if ((pose[i].visibility ?? 1) <= VOUCHED) continue;
+          const d = Math.hypot((hand[0].x - pose[i].x) * w, (hand[0].y - pose[i].y) * h);
+          if (d < 0.15 * diag && (!best || d < best.d)) best = { side, d };
+        }
+        if (best) for (const part of ['wrist', 'elbow']) vouched.add(POSE[part + best.side]);
+      }
+    }
     if (pose && seen(POSE.wristL) && seen(POSE.wristR)) {
       const [l, r] = [POSE.wristL, POSE.wristR];
       const from = (hand, i) => Math.hypot(hand[0].x * w - pose[i].x * w, hand[0].y * h - pose[i].y * h);
