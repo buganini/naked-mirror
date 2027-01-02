@@ -231,7 +231,11 @@ const PARENT = { 7: [5, 0.284], 8: [6, 0.284], 9: [7, 0.248], 10: [8, 0.248], 13
 
 // Metres, from the atlas: the bones an arm or leg is solved with, and the sizes that give the scale
 const BONE = { upperArm: 0.284, forearm: 0.248, thigh: 0.404, shank: 0.357, shoulders: 0.303, ears: 0.152, trunk: 0.511, palmWide: 0.08, palmLong: 0.095 };
-const HALF_VIEW = Math.PI / 6; // the lens is taken to see 60° across, as the rig takes it
+let HALF_VIEW = Math.PI / 6; // half the lens's angle of view: 60° across until told otherwise, as the rig takes it
+// The angle of view the rig is using, degrees across, so that both go by the same lens
+export function setLens(degrees) {
+  HALF_VIEW = (degrees * Math.PI) / 360;
+}
 
 export async function createRtmw(choice) {
   const [file, depthBy] = choice.split('#');

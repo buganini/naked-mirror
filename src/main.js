@@ -1,7 +1,8 @@
 import { createRenderer } from './scene.js';
 import { demoFrame, DEMO_SIZE, DEMO_MOTIONS } from './demo.js';
 import { LANGUAGES, detectLanguage, withSecondary, partType, menuWord } from './i18n.js';
-import { RTMW_MODELS, createRtmw } from './rtmw.js';
+import { RTMW_MODELS, createRtmw, setLens } from './rtmw.js';
+import { createLens } from './lens.js';
 
 const MP_VERSION = '1.5.0';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -31,6 +32,8 @@ const selectionEl = $('selection');
 
 const renderer = createRenderer($('gl'));
 renderer.ready.then(() => setStatus(''), (err) => setStatus(`Could not load the anatomy model: ${err.message ?? err}`));
+const lens = createLens(); // measures the camera's angle of view while it runs
+let lensFov = 60; // degrees across, this frame
 let mode = 'idle'; // idle | camera | demo
 let facing = 'user';
 let lastVideoTime = -1;
@@ -57,10 +60,13 @@ function options() {
     regions: regions(),
     points: $('optPoints').checked,
     muscleAlpha: $('optAlpha').value / 100,
-    // horizontal angle of view of the lens (a typical webcam's; the body's distance makes up for most of
-    // a wrong guess); the demo's figure is drawn without perspective
+    // horizontal angle of view of the lens: measured as the camera runs (see lens.js), and a typical
+    // webcam's until then (the body's distance makes up for most of a wrong guess); the demo's figure is
+    // drawn without perspective
     // (a captured frame is replayed through the lens that took it, not the demo's)
-    fov: mode === 'camera' ? 60 : (shown?.fov ?? 3),
+    fov: mode === 'camera' ? lensFov : (shown?.fov ?? 3),
+    // how much the lens bends the picture: the drawing is bent the same way, to lie on it (see scene.js)
+    lambda: shown ? (shown.lambda ?? 0) : lens.lambda(),
     hovered: hovered?.id,
     selected: selected?.id,
   };
@@ -213,6 +219,9 @@ function showTracking() {
   if (!rtmwWanted) trackingEl.textContent = separate ? `${label} · ${fps}` : `${label} · holistic · ${fps}`;
   else if (!rtmw) trackingEl.textContent = `${label} · loading…`;
   else trackingEl.textContent = `${label} · ${rtmw.where} · ${Math.round(rtmw.milliseconds)} ms · ${fps} · face by MediaPipe`;
+  // the lens: measured from what has moved in front of it, or still the guess
+  const { measured, pairs } = lens.state();
+  trackingEl.textContent += measured ? ` · lens ${lensFov.toFixed(0)}° (${pairs} pairs)` : ` · lens ${lensFov.toFixed(0)}° assumed`;
   // the pose model's answer was thrown out for disagreeing with the face, and the last good one is being carried
   if (renderer.held()) trackingEl.textContent += ' · pose held';
 }
@@ -248,6 +257,7 @@ async function startCamera() {
     thumb.play().catch(() => {});
     lastVideoTime = -1;
     lastResult = {};
+    lens.reset();
     mode = 'camera';
     intro.hidden = true;
     $('motions').hidden = true;
@@ -471,6 +481,7 @@ $('btnCopy').addEventListener('click', async () => {
     motion: demoTime === null ? undefined : demoMotion,
     size: [canvas.width, canvas.height],
     fov: options().fov,
+    lambda: options().lambda || undefined,
     pose: round(from.pose),
     world: round(from.world),
     // MediaPipe's other score for each pose landmark: the chance that it is in the picture at all, where
@@ -541,7 +552,7 @@ window.__show = (captured, blend = {}) => {
   // (a frame copied with presences gets them back on its pose landmarks)
   const pose = points(captured?.pose);
   captured?.presence?.forEach((presence, i) => pose[i] && (pose[i].presence = presence));
-  shown = captured && { pose, world: points(captured.world), hands: (captured.hands ?? []).map(points), handsWorld: captured.handsWorld?.map(points) ?? null, handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60 };
+  shown = captured && { pose, world: points(captured.world), hands: (captured.hands ?? []).map(points), handsWorld: captured.handsWorld?.map(points) ?? null, handedness: captured.handedness ?? [], face: points(captured.face), blend, fov: captured.fov ?? 60, lambda: captured.lambda ?? 0 };
   if (captured?.size) setStageSize(...captured.size);
 };
 
@@ -551,6 +562,9 @@ function frame(now) {
   if (mode === 'camera' && video.readyState >= 2) {
     if (!paused && video.currentTime !== lastVideoTime) {
       lastVideoTime = video.currentTime;
+      attempt(() => lens.feed(video, video.videoWidth, video.videoHeight, video.currentTime));
+      lensFov = lens.fov();
+      setLens(lensFov);
       attempt(() => (lastResult = detect(now)));
     }
     attempt(() => draw(lastResult, now));

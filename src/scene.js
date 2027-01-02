@@ -106,6 +106,46 @@ function addShape(material, face) {
   material.customProgramCacheKey = () => (face ? 'shape-face' : 'shape');
 }
 
+// The lens's bend. A real lens does not keep straight lines straight: it pulls the picture toward its
+// middle (barrel) or pushes it out (pincushion), more the farther from the middle. The anatomy is posed
+// and projected as a pinhole camera would see it, and each vertex is then moved to where this lens would
+// have put it, so the drawing lies on the picture as it was taken; the parts are finely divided, so moving
+// their corners is enough. One number says how much (unperspector's division model): with places counted
+// from the picture's middle in units of its longer side, straightened = bent / (1 + lambda * r²).
+// Negative is barrel. At 0 nothing here does anything.
+//   picture: focal length, longer side, half width, half height (pixels)
+//   pane: the part of the picture that is drawn over the whole canvas: left, top, width, height (pixels)
+const LENS = { lambda: { value: 0 }, picture: { value: new THREE.Vector4(1, 1, 1, 1) }, pane: { value: new THREE.Vector4(0, 0, 1, 1) } };
+function addLens(material, key) {
+  const before = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    before.call(material, shader, renderer);
+    shader.uniforms.uLens = LENS.lambda;
+    shader.uniforms.uPicture = LENS.picture;
+    shader.uniforms.uPane = LENS.pane;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uLens;\nuniform vec4 uPicture;\nuniform vec4 uPane;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        if (uLens != 0.0 && mvPosition.z < -1.0) {
+          vec2 straight = mvPosition.xy / -mvPosition.z * uPicture.x / uPicture.y;
+          float r2 = dot(straight, straight);
+          vec2 bent = straight * 2.0 / (1.0 + sqrt(max(1.0 - 4.0 * uLens * r2, 0.0)));
+          vec2 at = vec2(uPicture.z + bent.x * uPicture.y, uPicture.w - bent.y * uPicture.y); // pixels from the picture's top left
+          gl_Position.xy = vec2((at.x - uPane.x) / uPane.z * 2.0 - 1.0, 1.0 - (at.y - uPane.y) / uPane.w * 2.0) * gl_Position.w;
+        }`);
+  };
+  material.customProgramCacheKey = () => key;
+}
+// The same two ways for a place in the picture, in pixels
+function bend([x, y], w, h, lambda, straighten) {
+  if (!lambda) return [x, y];
+  const long = Math.max(w, h);
+  const [u, v] = [(x - w / 2) / long, (y - h / 2) / long];
+  const r2 = u * u + v * v;
+  const k = straighten ? 1 / (1 + lambda * r2) : 2 / (1 + Math.sqrt(Math.max(1 - 4 * lambda * r2, 0)));
+  return [w / 2 + u * k * long, h / 2 + v * k * long];
+}
+
 // Muscles and soft parts that lie under the skin of the face and move with it
 const EXPRESSION = /orbicularis|zygomaticus|levator labii|levator anguli|depressor|risorius|mentalis|buccinator|frontalis|corrugator|procerus|nasalis/;
 
@@ -221,6 +261,8 @@ export function createRenderer(glCanvas) {
         pickMaterial.polygonOffset = true;
         pickMaterial.polygonOffsetUnits = material.polygonOffsetUnits;
       }
+      addLens(material, `lens-${material.customProgramCacheKey()}`);
+      addLens(pickMaterial, `lens-pick-${pickMaterial.customProgramCacheKey()}`);
       const mesh = new THREE.SkinnedMesh(geometry, material);
       mesh.bind(skeleton, new THREE.Matrix4());
       mesh.frustumCulled = false;
@@ -265,6 +307,18 @@ export function createRenderer(glCanvas) {
       camera.near = Math.max(10, focal - 3000);
       camera.far = focal + 5000;
       camera.updateProjectionMatrix();
+    }
+    // The landmarks were found on the picture as the lens bent it; the rig is given them straightened
+    const lambda = opts.lambda ?? 0;
+    LENS.lambda.value = lambda;
+    LENS.picture.value.set(focal, Math.max(w, h), w / 2, h / 2);
+    setPane();
+    if (lambda && !frozen) {
+      const straight = (list) => list?.map((p) => {
+        const [x, y] = bend([p.x * w, p.y * h], w, h, lambda, true);
+        return { ...p, x: x / w, y: y / h };
+      });
+      input = { ...input, pose: straight(input.pose), hands: input.hands?.map(straight), face: straight(input.face) };
     }
     const solved = frozen && lastSolve ? lastSolve : input.pose || input.hands?.length ? rig.solve({ ...input, focal }, w, h, seconds) : null;
     lastSolve = solved;
@@ -343,6 +397,7 @@ export function createRenderer(glCanvas) {
     if (!rig || !lastSolve) return null;
     const [w, h] = size;
     camera.setViewOffset(w, h, Math.floor(x), Math.floor(y), 1, 1);
+    LENS.pane.value.set(Math.floor(x), Math.floor(y), 1, 1);
     for (const item of meshes) item.mesh.material = item.pickMaterial;
     renderer.setRenderTarget(pickTarget);
     renderer.setClearColor(0x000000, 0);
@@ -352,6 +407,7 @@ export function createRenderer(glCanvas) {
     renderer.setRenderTarget(null);
     for (const item of meshes) item.mesh.material = item.material;
     applyZoom();
+    setPane();
     const hit = meshes[((pickPixel[0] << 16) | (pickPixel[1] << 8) | pickPixel[2]) - 1];
     return hit && pickPixel[3] > 0 ? { id: hit.id, label: hit.label, name: hit.name, kind: hit.kind } : null;
   }
@@ -363,6 +419,12 @@ export function createRenderer(glCanvas) {
     const [w, h] = size;
     if (zoom.scale > 1 && w) camera.setViewOffset(w, h, zoom.x * w, zoom.y * h, w / zoom.scale, h / zoom.scale);
     else camera.clearViewOffset();
+  }
+  // (the same part of the picture, for the lens's bend: see LENS)
+  function setPane() {
+    const [w, h] = size;
+    if (zoom.scale > 1) LENS.pane.value.set(zoom.x * w, zoom.y * h, w / zoom.scale, h / zoom.scale);
+    else LENS.pane.value.set(0, 0, w || 1, h || 1);
   }
   function setZoom(scale, x, y) {
     Object.assign(zoom, { scale, x, y });
@@ -397,7 +459,8 @@ export function createRenderer(glCanvas) {
     middleOf(item);
     const lens = camera.position.z; // (the camera looks down its axis from the picture's middle)
     const near = lens / (lens - spot.z);
-    return [0.5 + ((spot.x - w / 2) * near) / w, 0.5 - ((spot.y - h / 2) * near) / h];
+    const [x, y] = bend([w / 2 + (spot.x - w / 2) * near, h / 2 - (spot.y - h / 2) * near], w, h, LENS.lambda.value, false);
+    return [x / w, y / h];
   }
 
   // Turn the view: yaw about the body's vertical axis, pitch about the horizontal one (radians)
