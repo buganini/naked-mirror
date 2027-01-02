@@ -482,6 +482,10 @@ $('btnCopy').addEventListener('click', async () => {
     size: [canvas.width, canvas.height],
     fov: options().fov,
     lambda: options().lambda || undefined,
+    // how the lens's angle came about (camera only): whether `fov` is measured or still the guess, from how
+    // many frame pairs, the estimator's own figure (degrees across; `fov` moves toward it), and whether
+    // the estimator could be loaded
+    lens: mode === 'camera' && !shown ? (({ measured, pairs, estimate, loaded }) => ({ measured, pairs, estimate: estimate === null ? null : Math.round(estimate * 10) / 10, loaded }))(lens.state()) : undefined,
     pose: round(from.pose),
     world: round(from.world),
     // MediaPipe's other score for each pose landmark: the chance that it is in the picture at all, where

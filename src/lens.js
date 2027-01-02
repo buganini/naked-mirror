@@ -22,6 +22,7 @@ export function createLens() {
   let frames = 0;
   let pairs = 0;
   let measured = null; // degrees across, once believed
+  let latest = null; // the estimator's own figure, believed or not
   let shown = ASSUMED; // what is handed out: eased toward `measured`, so the figure does not jump
 
   import(MODULE).then(
@@ -43,6 +44,7 @@ export function createLens() {
       const answer = estimator.push(context.getImageData(0, 0, small.width, small.height).data, small.width, small.height, seconds);
       if (!answer) return;
       pairs = answer.pairs;
+      latest = answer.hfov;
       if (pairs >= ENOUGH && answer.hfov >= LOW && answer.hfov <= HIGH) measured = answer.hfov;
     },
     // Degrees across, to draw and solve with. Called once a frame.
@@ -53,12 +55,14 @@ export function createLens() {
     // The lens's bend, to straighten the landmarks with and to bend the drawing back by
     lambda: () => GIVEN,
     // For the line that says what is at work: whether the figure is measured, and from how much
-    state: () => ({ measured: measured !== null, pairs, failed }),
+    // (and for Copy frame: the estimator's own figure, which `fov` is eased toward, and whether it loaded)
+    state: () => ({ measured: measured !== null, pairs, failed, loaded: !!estimator, estimate: latest }),
     // A different camera is a different lens
     reset() {
       estimator?.reset();
       frames = pairs = 0;
       measured = null;
+      latest = null;
       shown = ASSUMED;
     },
   };
